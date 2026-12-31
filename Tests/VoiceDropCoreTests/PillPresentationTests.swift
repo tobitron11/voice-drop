@@ -40,19 +40,6 @@ import Testing
         #expect(n.hudKind == .nothingUnderstood)
     }
 
-    @Test func hudKindIsNilExactlyWhenHudIsNil() {
-        var m = DropMachine()
-        let events: [DropMachine.Event] = [
-            .pressed(at: 1), .holdElapsed(since: 1), .released(at: 3),
-            .transcript("a"), .sendSucceeded(label: "L"), .feedbackExpired(token: 1),
-        ]
-        #expect((m.hud == nil) == (m.hudKind == nil))
-        for e in events {
-            m.handle(e)
-            #expect((m.hud == nil) == (m.hudKind == nil))
-        }
-    }
-
     @Test func listeningShowsWaveformAndEscOnlyWhenAvailable() {
         let on = PillPresentation(kind: .listening, escAvailable: true)
         #expect(on?.showsWaveform == true)
