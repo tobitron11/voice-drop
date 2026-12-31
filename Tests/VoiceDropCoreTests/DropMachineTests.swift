@@ -28,14 +28,63 @@ import Testing
         #expect(m.hud == nil)
     }
 
-    @Test func shortTapCancelsSilently() {
+    @Test func tapOpensNormalMode() {
         var m = DropMachine()
         m.handle(.pressed(at: 5))
-        #expect(m.handle(.released(at: 5.2)) == [.cancelRecording])
-        #expect(m.state == .idle)
+        #expect(m.handle(.released(at: 5.2)) == [.cancelRecording, .openNormalMode])
+        #expect(m.state == .normalMode)
         #expect(m.hud == nil)
-        // A late transcript after the cancel does nothing.
+        // A late Quick Mode transcript does nothing.
         #expect(m.handle(.transcript("spät")) == [])
+    }
+
+    @Test func holdIsStillQuickMode() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 5))
+        #expect(m.handle(.released(at: 5.4)) == [.finishRecording])
+    }
+
+    @Test func hotkeyInNormalModeIsThePanelsPushToTalk() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 0))
+        m.handle(.released(at: 0.1))
+        #expect(m.handle(.pressed(at: 3)) == [.panelHotkey(down: true)])
+        #expect(m.handle(.released(at: 5)) == [.panelHotkey(down: false)])
+        #expect(m.state == .normalMode)
+    }
+
+    @Test func closingThePanelAfterSendShowsThePill() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 0))
+        m.handle(.released(at: 0.1))
+        #expect(m.handle(.normalModeClosed(sentTo: "Release Helper")) == [.dismissAfter(seconds: 1.5, token: 1)])
+        #expect(m.hud?.text == "✓ An Release Helper")
+    }
+
+    @Test func discardingThePanelGoesBackToIdle() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 0))
+        m.handle(.released(at: 0.1))
+        #expect(m.handle(.normalModeClosed(sentTo: nil)) == [])
+        #expect(m.state == .idle)
+        // Next press is Quick Mode again.
+        #expect(m.handle(.pressed(at: 9)) == [.startRecording])
+    }
+
+    @Test func tapStillOpensNormalModeWhenRecordingFailedAtOnce() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 0))
+        m.handle(.failed("Kein Mikrofonzugriff"))
+        #expect(m.handle(.released(at: 0.2)) == [.openNormalMode])
+        #expect(m.state == .normalMode)
+    }
+
+    @Test func longHoldAfterFailureDoesNotOpenNormalMode() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 0))
+        m.handle(.failed("Kein Mikrofonzugriff"))
+        #expect(m.handle(.released(at: 1)) == [])
+        #expect(m.state == .done(.error("Kein Mikrofonzugriff")))
     }
 
     @Test func emptyTranscriptShowsNothingUnderstood() {

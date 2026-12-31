@@ -6,8 +6,12 @@ import Foundation
 ///
 ///     idle ──press──▶ listening ──release ≥ 0.3 s──▶ transcribing ──text──▶ sending ──ok──▶ done(sent)
 ///                        │                               │                      └──fail──▶ done(error)
-///                        └─release < 0.3 s──▶ idle       └──empty──▶ done(nothingUnderstood)
+///                        └─release < 0.3 s──▶ normalMode └──empty──▶ done(nothingUnderstood)
 ///     done ──timer──▶ idle        any failure ──▶ done(error)
+///     normalMode ──closed──▶ idle, or done(sent) when the panel sent something
+///
+/// A tap (released in under 0.3 s) opens Normal Mode, the quick-entry panel.
+/// While it is open, the hotkey is the panel's push-to-talk key.
 public struct DropMachine: Equatable, Sendable {
     public enum Feedback: Equatable, Sendable {
         case sent(to: String)
@@ -21,6 +25,8 @@ public struct DropMachine: Equatable, Sendable {
         case transcribing(holdSeconds: Double)
         case sending
         case done(Feedback)
+        /// The quick-entry panel is open; it owns recording and sending.
+        case normalMode
     }
 
     public enum Event: Equatable, Sendable {
@@ -37,6 +43,8 @@ public struct DropMachine: Equatable, Sendable {
         case sendFailed(String)
         /// A feedback timer ran out. Stale tokens are ignored.
         case feedbackExpired(token: Int)
+        /// The panel closed. `sentTo` is the destination label when it sent.
+        case normalModeClosed(sentTo: String?)
     }
 
     public enum Effect: Equatable, Sendable {
@@ -47,6 +55,9 @@ public struct DropMachine: Equatable, Sendable {
         case finishRecording
         case send(InboxText)
         case dismissAfter(seconds: Double, token: Int)
+        case openNormalMode
+        /// The hotkey went down (true) or up (false) while the panel is open.
+        case panelHotkey(down: Bool)
     }
 
     /// Wraps the transcript so it never ends up in a log by accident through
@@ -64,6 +75,9 @@ public struct DropMachine: Equatable, Sendable {
 
     public private(set) var state: State = .idle
     private var timerToken = 0
+    /// When the hotkey last went down, until it comes up again. Lets a tap
+    /// open Normal Mode even when recording failed at once (no permission).
+    private var pressedAt: Double?
 
     public init() {}
 
@@ -72,16 +86,37 @@ public struct DropMachine: Equatable, Sendable {
         switch (state, event) {
         case (.idle, .pressed(let t)), (.done, .pressed(let t)):
             state = .listening(since: t)
+            pressedAt = t
             return [.startRecording]
 
         case (.listening(let since), .released(let t)):
+            pressedAt = nil
             let hold = t - since
             if SendPolicy.isLongEnough(hold) {
                 state = .transcribing(holdSeconds: hold)
                 return [.finishRecording]
             }
-            state = .idle
-            return [.cancelRecording]
+            state = .normalMode
+            return [.cancelRecording, .openNormalMode]
+
+        case (.done(.error), .released(let t)):
+            defer { pressedAt = nil }
+            guard let since = pressedAt, !SendPolicy.isLongEnough(t - since) else { return [] }
+            state = .normalMode
+            return [.openNormalMode]
+
+        case (.normalMode, .pressed):
+            return [.panelHotkey(down: true)]
+
+        case (.normalMode, .released):
+            return [.panelHotkey(down: false)]
+
+        case (.normalMode, .normalModeClosed(let label)):
+            guard let label else {
+                state = .idle
+                return []
+            }
+            return show(.sent(to: label))
 
         case (.transcribing(let hold), .transcript(let text)):
             switch SendPolicy.decide(holdSeconds: hold, text: text) {
@@ -106,6 +141,10 @@ public struct DropMachine: Equatable, Sendable {
 
         case (.done, .feedbackExpired(let token)) where token == timerToken:
             state = .idle
+            return []
+
+        case (_, .released):
+            pressedAt = nil
             return []
 
         default:
@@ -142,7 +181,7 @@ public struct DropMachine: Equatable, Sendable {
     /// nil means the HUD is hidden.
     public var hud: HUD? {
         switch state {
-        case .idle: return nil
+        case .idle, .normalMode: return nil
         case .listening: return HUD(text: "● Hört zu…", style: .listening)
         case .transcribing, .sending: return HUD(text: "… Verarbeite", style: .working)
         case .done(.sent(let label)): return HUD(text: "✓ An \(label)", style: .success)
