@@ -1,6 +1,6 @@
 import Foundation
 
-/// Recorded shapes of `orca bot list --json` and `orca agent list --json`
+/// Recorded shapes of `orca bot list --json`, `orca agent list --json` and `orca status --json`
 /// (Orca, December 2026). All names, ids and texts are made up.
 enum OrcaFixtures {
     static let botList = #"""
@@ -85,6 +85,35 @@ enum OrcaFixtures {
 
     static let notOK = #"{ "id": "req-3", "ok": false, "error": { "message": "Orca is not running" } }"#
 
+    /// `orca status --json` with the app up and the runtime reachable.
+    static let statusRunning = #"""
+    {
+      "id": "req-4",
+      "ok": true,
+      "result": {
+        "app": { "running": true, "pid": 4242 },
+        "runtime": { "reachable": true, "runtimeId": "rt-0001", "state": "ready" },
+        "graph": { "state": "ready" }
+      },
+      "_meta": { "version": "1.0.0" }
+    }
+    """#
+
+    /// The app is up but its runtime does not answer.
+    static let statusRuntimeDown = #"""
+    {
+      "id": "req-5",
+      "ok": true,
+      "result": {
+        "app": { "running": true, "pid": 4242 },
+        "runtime": { "reachable": false, "runtimeId": null, "state": "unreachable" }
+      },
+      "_meta": { "version": "1.0.0" }
+    }
+    """#
+
     static var botData: Data { Data(botList.utf8) }
     static var agentData: Data { Data(agentList.utf8) }
+    static var statusRunningData: Data { Data(statusRunning.utf8) }
+    static var statusRuntimeDownData: Data { Data(statusRuntimeDown.utf8) }
 }
