@@ -43,6 +43,12 @@ import Testing
         #expect(OrcaStatus.parse(Data("not json".utf8)) == .notRunning)
     }
 
+    @Test func numericFlagsAreNotBooleans() {
+        // JSONSerialization bridges 1 to Bool; only real true/false count.
+        let json = #"{"ok":1,"result":{"app":{"running":1},"runtime":{"reachable":1}}}"#
+        #expect(OrcaStatus.parse(Data(json.utf8)) == .notRunning)
+    }
+
     @Test func noticeTexts() {
         #expect(OrcaStatus.running.notice == nil)
         #expect(OrcaStatus.notRunning.notice == "Orca läuft nicht")

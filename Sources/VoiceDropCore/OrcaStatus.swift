@@ -23,12 +23,19 @@ public enum OrcaStatus: Equatable, Sendable {
     /// is `.notRunning`.
     public static func parse(_ data: Data) -> OrcaStatus {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              root["ok"] as? Bool == true,
+              isTrue(root["ok"]),
               let result = root["result"] as? [String: Any],
-              (result["app"] as? [String: Any])?["running"] as? Bool == true,
-              (result["runtime"] as? [String: Any])?["reachable"] as? Bool == true
+              isTrue((result["app"] as? [String: Any])?["running"]),
+              isTrue((result["runtime"] as? [String: Any])?["reachable"])
         else { return .notRunning }
         return .running
+    }
+
+    /// A real JSON `true`. JSONSerialization bridges the number 1 to Bool,
+    /// so `as? Bool` alone would accept it.
+    private static func isTrue(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
     }
 }
 
@@ -40,11 +47,15 @@ extension OrcaClient {
         timeout: Double = defaultTimeout,
         completion: @escaping @Sendable (OrcaStatus) -> Void
     ) {
-        ProcessCapture.run(orcaPath, ["status", "--json"], timeout: timeout) { result in
-            switch result {
-            case .success(let data): completion(OrcaStatus.parse(data))
-            case .failure(.notExecutable): completion(.notFound)
-            case .failure: completion(.notRunning)
+        // Starting the process can itself stall (slow volume), so never do it
+        // on the caller's thread.
+        DispatchQueue.global().async {
+            ProcessCapture.run(orcaPath, ["status", "--json"], timeout: timeout) { result in
+                switch result {
+                case .success(let data): completion(OrcaStatus.parse(data))
+                case .failure(.notExecutable): completion(.notFound)
+                case .failure: completion(.notRunning)
+                }
             }
         }
     }

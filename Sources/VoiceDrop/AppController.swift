@@ -23,7 +23,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Last answer to `orca status`. nil until asked.
     private(set) var orcaStatus: OrcaStatus?
     private var orcaStatusGeneration = 0
+    private var directoryGeneration = 0
     var onOrcaStatusChanged: (() -> Void)?
+    private var shownOrcaStatus: OrcaStatus?
+    private var launchNoticePending = false
     private var settings: SettingsWindowController?
     private var settingsOpen = false
     private let mainMenu = NSMenu()
@@ -52,17 +55,31 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recorder.inputDeviceUID = defaults.string(forKey: Keys.inputDeviceUID)
 
         onOrcaStatusChanged = { [weak self] in
-            self?.updateStatusIcon()
-            self?.settings?.refresh()
+            guard let self else { return }
+            self.updateStatusIcon()
+            // Only redraw the window when what it shows has changed, so a
+            // popup the user has open is not rebuilt for nothing.
+            if self.orcaStatus != self.shownOrcaStatus {
+                self.shownOrcaStatus = self.orcaStatus
+                self.settings?.refresh()
+            }
+            self.showLaunchNoticeIfDue()
         }
         applyIconSetting()
         Recorder.requestMissingAccess()
-        refreshOrcaStatus { [weak self] in
-            guard let self, let status = self.orcaStatus,
-                  let text = LaunchNotice.pill(status: status, iconShown: self.iconShown)
-            else { return }
-            self.dispatch(.failed(text))
-        }
+        launchNoticePending = true
+        refreshOrcaStatus()
+    }
+
+    /// The one pill at launch when the icon is hidden and Orca is down. Waits
+    /// for the first status answer, and never interrupts a drop in progress.
+    private func showLaunchNoticeIfDue() {
+        guard launchNoticePending, let status = orcaStatus else { return }
+        launchNoticePending = false
+        guard case .idle = machine.state,
+              let text = LaunchNotice.pill(status: status, iconShown: iconShown)
+        else { return }
+        dispatch(.failed(text))
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -127,6 +144,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             send: { [weak self] text, done in
                 guard let self else { return }
                 self.send(text) { result in
+                    if case .failure = result { self.refreshOrcaStatus() }
                     done(result.mapError { NormalModeController.SendFailure(message: $0.message) })
                 }
             },
@@ -215,11 +233,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Asks Orca off the main thread (5 s timeout), then calls `done` on the main actor.
     private func refreshDirectory(_ done: (@MainActor () -> Void)? = nil) {
         loadingDirectory = true
+        directoryGeneration += 1
+        let generation = directoryGeneration
         OrcaClient.fetchDirectory(orcaPath: orcaPath) { [weak self] result in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    // An older answer must not overwrite a newer one, but a
+                    // waiting send still has to go on.
+                    guard generation == self.directoryGeneration else { done?(); return }
                     self.loadingDirectory = false
+                    let before = (self.directory, self.orcaReachable)
                     switch result {
                     case .success(let directory):
                         self.directory = directory
@@ -231,7 +255,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.rebuildSendToMenu()
                     if let chipMenu = self.chipMenu { self.fillSendToMenu(chipMenu) }
                     self.normalMode?.destinationChanged()
-                    self.settings?.refresh()
+                    // Redraw the window only on a real change, so an open popup survives.
+                    if before.0 != self.directory || before.1 != self.orcaReachable { self.settings?.refresh() }
                     done?()
                 }
             }
@@ -539,7 +564,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// After a window of ours had to take focus: give it back, unless the
     /// panel is open (it keeps the focus and returns it when it closes).
     private func handFocusBack() {
-        if normalMode == nil, !settingsOpen { NSApp.hide(nil) }
+        if normalMode == nil, !settingsOpen, hotkeyWindow == nil { NSApp.hide(nil) }
     }
 
     /// A small picker with every titled chat Orca knows, newest first.
