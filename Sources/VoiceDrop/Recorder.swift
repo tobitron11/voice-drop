@@ -94,7 +94,7 @@ final class Recorder {
         let input = audioEngine.inputNode
         Recorder.selectInputDevice(uid: inputDeviceUID, on: input)
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { return fail("Kein Mikrofon") }
+        guard format.sampleRate > 0, format.channelCount > 0 else { return fail(L10n.t("Kein Mikrofon")) }
 
         input.installTap(
             onBus: 0, bufferSize: 1024, format: format,
@@ -113,7 +113,7 @@ final class Recorder {
             try audioEngine.start()
         } catch {
             FileLog.error("audio engine did not start", error)
-            fail("Mikrofon startet nicht")
+            fail(L10n.t("Mikrofon startet nicht"))
         }
     }
 
@@ -162,7 +162,7 @@ final class Recorder {
         if error is SpeechEngineFailure {
             FileLog.error("speech engine failed", error)
             cancel()
-            onEvent?(.failed("Erkennung fehlgeschlagen"))
+            onEvent?(.failed(L10n.t("Erkennung fehlgeschlagen")))
             return
         }
         if let text, !text.isEmpty {
@@ -179,7 +179,7 @@ final class Recorder {
             } else {
                 FileLog.error("recognition failed", error)
                 cancel()
-                onEvent?(.failed("Erkennung fehlgeschlagen"))
+                onEvent?(.failed(L10n.t("Erkennung fehlgeschlagen")))
             }
         }
     }

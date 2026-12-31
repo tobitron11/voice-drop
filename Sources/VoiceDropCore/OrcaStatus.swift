@@ -13,8 +13,8 @@ public enum OrcaStatus: Equatable, Sendable {
     public var notice: String? {
         switch self {
         case .running: nil
-        case .notRunning: "Orca läuft nicht"
-        case .notFound: "Orca nicht gefunden"
+        case .notRunning: L10n.t("Orca läuft nicht")
+        case .notFound: L10n.t("Orca nicht gefunden")
         }
     }
 

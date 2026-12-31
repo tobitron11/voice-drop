@@ -178,50 +178,50 @@ struct GeneralPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Allgemein", intro: "Tastenkürzel, Menüleiste und Berechtigungen.")
-            Card(title: "Tastenkürzel") {
-                Line(title: "Halten zum Sprechen, tippen fürs Panel",
+            PageHeader(title: L10n.t("Allgemein"), intro: L10n.t("Tastenkürzel, Menüleiste und Berechtigungen."))
+            Card(title: L10n.t("Tastenkürzel")) {
+                Line(title: L10n.t("Halten zum Sprechen, tippen fürs Panel"),
                      detail: hotkeyDetail,
                      detailWarning: model.hotkeyRecording ? model.hotkeyRecordingIsError : model.hotkeyNote != nil,
                      divider: false) {
                     if model.hotkeyRecording {
                         HStack(spacing: 8) {
                             HotkeyRecordingField(caps: model.hotkeyPreviewCaps)
-                            QuietButton(title: "Abbrechen", action: model.actions.cancelHotkeyRecording)
+                            QuietButton(title: L10n.t("Abbrechen"), action: model.actions.cancelHotkeyRecording)
                         }
                     } else {
                         HStack(spacing: 5) {
                             ForEach(Array(model.hotkeyCaps.enumerated()), id: \.offset) { index, cap in
                                 HotkeyCapView(text: cap, wide: index == model.hotkeyCaps.count - 1 && cap.count > 1)
                             }
-                            QuietButton(title: "Ändern…", action: model.actions.startHotkeyRecording).padding(.leading, 6)
+                            QuietButton(title: L10n.t("Ändern…"), action: model.actions.startHotkeyRecording).padding(.leading, 6)
                         }
                     }
                 }
             }
-            Card(title: "Sprache der App") {
-                Line(title: "Sprache von Voice Drop", detail: "System folgt der Sprache des Macs", divider: false) {
+            Card(title: L10n.t("Sprache der App")) {
+                Line(title: L10n.t("Sprache von Voice Drop"), detail: L10n.t("System folgt der Sprache des Macs"), divider: false) {
                     Segmented(
                         options: AppLanguage.allCases.map { ($0, $0 == .system ? "System" : $0 == .german ? "Deutsch" : "English") },
                         selection: model.appLanguage, choose: model.actions.setAppLanguage)
                 }
             }
             Card {
-                Line(title: "Symbol in der Menüleiste",
-                     detail: "Ausgeblendet: App erneut öffnen, um hierher zu kommen", divider: false) {
+                Line(title: L10n.t("Symbol in der Menüleiste"),
+                     detail: L10n.t("Ausgeblendet: App erneut öffnen, um hierher zu kommen"), divider: false) {
                     Toggle("", isOn: Binding(get: { model.iconShown }, set: model.actions.setIconShown))
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .tint(VDStyle.swiftUIAccent)
                 }
             }
-            Card(title: "Berechtigungen") {
+            Card(title: L10n.t("Berechtigungen")) {
                 ForEach(Array(model.permissions.enumerated()), id: \.element.id) { index, row in
                     Line(title: row.title, detail: row.detail, divider: index > 0, leading: {
                         Circle().fill(row.allowed ? VDStyle.swiftUIOk : VDStyle.swiftUIWarning).frame(width: 8, height: 8)
                     }, trailing: {
                         HStack(spacing: 8) {
-                            StatusPill(text: row.allowed ? "Erlaubt" : "Nicht erlaubt", tone: row.allowed ? .ok : .warning)
+                            StatusPill(text: row.allowed ? L10n.t("Erlaubt") : L10n.t("Nicht erlaubt"), tone: row.allowed ? .ok : .warning)
                             if let action = row.actionTitle, !row.allowed {
                                 QuietButton(title: action) { model.actions.permission(row.kind) }
                             }
@@ -238,15 +238,15 @@ struct GeneralPage: View {
 struct RecordingPage: View {
     @ObservedObject var model: AppModel
 
-    private var systemDefaultTitle: String { "Systemstandard" }
+    private var systemDefaultTitle: String { L10n.t("Systemstandard") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Aufnahme", intro: "Mikrofon und wie das Panel aufnimmt.")
-            Card(title: "Mikrofon") {
-                Line(title: "Eingang", detail: model.microphoneNote, detailWarning: true, divider: false) {
+            PageHeader(title: L10n.t("Aufnahme"), intro: L10n.t("Mikrofon und wie das Panel aufnimmt."))
+            Card(title: L10n.t("Mikrofon")) {
+                Line(title: L10n.t("Eingang"), detail: model.microphoneNote, detailWarning: true, divider: false) {
                     Menu {
-                        mic("Systemstandard", on: model.microphoneUID == nil || !model.microphones.contains(where: { $0.uid == model.microphoneUID }), uid: nil)
+                        mic(L10n.t("Systemstandard"), on: model.microphoneUID == nil || !model.microphones.contains(where: { $0.uid == model.microphoneUID }), uid: nil)
                         if !model.microphones.isEmpty { Divider() }
                         ForEach(model.microphones, id: \.uid) { device in
                             mic(device.name, on: device.uid == model.microphoneUID, uid: device.uid)
@@ -273,15 +273,15 @@ struct RecordingPage: View {
                 }
             }
             Card(title: "Panel") {
-                Line(title: "Beim Öffnen", detail: "Entspricht dem Schloss im Panel", divider: false) {
+                Line(title: L10n.t("Beim Öffnen"), detail: L10n.t("Entspricht dem Schloss im Panel"), divider: false) {
                     Segmented(
-                        options: [(false, "Sofort aufnehmen"), (true, "Halten zum Sprechen")],
+                        options: [(false, L10n.t("Sofort aufnehmen")), (true, L10n.t("Halten zum Sprechen"))],
                         selection: model.pushToTalk, choose: model.actions.setPushToTalk)
                 }
             }
             Card(title: "Quick Mode") {
-                Line(title: "Abbrechen",
-                     detail: "Während du sprichst und solange der Text noch nicht gesendet ist", divider: false) {
+                Line(title: L10n.t("Abbrechen"),
+                     detail: L10n.t("Während du sprichst und solange der Text noch nicht gesendet ist"), divider: false) {
                     HotkeyCapView(text: "esc", wide: true)
                 }
             }
@@ -302,8 +302,8 @@ struct RecognitionPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Erkennung", intro: "Wer Sprache in Text verwandelt. Alles bleibt auf diesem Mac.")
-            Card(title: "Spracherkennung") {
+            PageHeader(title: L10n.t("Erkennung"), intro: L10n.t("Wer Sprache in Text verwandelt. Alles bleibt auf diesem Mac."))
+            Card(title: L10n.t("Spracherkennung")) {
                 ForEach(Array(model.engineRows.enumerated()), id: \.element.id) { index, row in
                     Button { model.actions.chooseEngine(row.choice) } label: {
                         Line(title: row.title, detail: row.detail, divider: index > 0, selected: row.selected, leading: {
@@ -326,8 +326,8 @@ struct RecognitionPage: View {
                         .overlay(alignment: .top) { Rectangle().fill(VDStyle.swiftUILine).frame(height: 1) }
                 }
             }
-            Card(title: "Sprache") {
-                Line(title: "Sprache", detail: languageDetail, detailWarning: missingModelNote != nil, divider: false) {
+            Card(title: L10n.t("Sprache")) {
+                Line(title: L10n.t("Sprache"), detail: languageDetail, detailWarning: missingModelNote != nil, divider: false) {
                     Segmented(
                         options: SpeechLanguage.allCases.map { ($0, $0.shortTitle) },
                         selection: model.language, choose: model.actions.chooseLanguage)
@@ -340,14 +340,14 @@ struct RecognitionPage: View {
     private var languageDetail: String? {
         if let missingModelNote { return missingModelNote }
         guard model.language == .automatic else { return nil }
-        return "Lokale Modelle erkennen die Sprache selbst, Apple folgt der Sprache des Macs"
+        return L10n.t("Lokale Modelle erkennen die Sprache selbst, Apple folgt der Sprache des Macs")
     }
 
     /// "kein Modell auf dem Gerät" for the languages Apple has no on-device model for.
     private var missingModelNote: String? {
         let missing = SpeechLanguage.allCases.filter { $0 != .automatic && !model.onDeviceLanguages.contains($0) }
         guard !missing.isEmpty else { return nil }
-        return missing.map { $0.shortTitle + ": kein Modell auf dem Gerät" }.joined(separator: " · ")
+        return missing.map { L10n.t("%@: kein Modell auf dem Gerät", $0.shortTitle) }.joined(separator: " · ")
     }
 }
 
@@ -359,7 +359,7 @@ private struct HotkeyRecordingField: View {
     var body: some View {
         HStack(spacing: 5) {
             if caps.isEmpty {
-                Text("Kombination drücken…")
+                Text(L10n.t("Kombination drücken…"))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(VDStyle.swiftUISecondary)
             } else {
@@ -379,7 +379,7 @@ extension GeneralPage {
     /// Under the hotkey row: the recording hint, a problem, or how a tap is told apart.
     var hotkeyDetail: String {
         if model.hotkeyRecording { return model.hotkeyRecordingHint ?? "" }
-        return model.hotkeyNote ?? "Unter 0,3 s ist ein Tipp"
+        return model.hotkeyNote ?? L10n.t("Unter 0,3 s ist ein Tipp")
     }
 }
 
@@ -390,12 +390,12 @@ struct DestinationsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Senden an", intro: "Wohin Sprachnotizen gehen.")
+            PageHeader(title: L10n.t("Senden an"), intro: L10n.t("Wohin Sprachnotizen gehen."))
             Card {
                 Line(title: orcaTitle, detail: orcaDetail, divider: false, leading: {
                     Circle().fill(model.orcaNotice == nil ? VDStyle.swiftUIOk : VDStyle.swiftUIWarning).frame(width: 8, height: 8)
                 }, trailing: {
-                    QuietButton(title: "Neu prüfen", action: model.actions.recheckOrca)
+                    QuietButton(title: L10n.t("Neu prüfen"), action: model.actions.recheckOrca)
                 })
             }
             if let notice = model.destinationNotice {
@@ -409,9 +409,9 @@ struct DestinationsPage: View {
                 searchField
                 group("Bots", model.destinations.bots)
                 group("Project Leads", model.destinations.projectLeads)
-                group("Weitere Chats", model.destinations.others)
+                group(L10n.t("Weitere Chats"), model.destinations.others)
                 if model.destinations.isEmpty {
-                    Text("Nichts gefunden")
+                    Text(L10n.t("Nichts gefunden"))
                         .font(.system(size: 12))
                         .foregroundColor(VDStyle.swiftUISecondary)
                         .padding(14)
@@ -421,13 +421,13 @@ struct DestinationsPage: View {
     }
 
     private var orcaTitle: String {
-        if model.status.title == "Orca nicht gefunden" { return "Orca nicht gefunden" }
-        return model.orcaNotice ?? "Orca läuft"
+        if model.status.title == L10n.t("Orca nicht gefunden") { return L10n.t("Orca nicht gefunden") }
+        return model.orcaNotice ?? L10n.t("Orca läuft")
     }
 
     private var orcaDetail: String {
-        if model.status.title == "Orca nicht gefunden" { return "Pfad zur Orca-Programmdatei prüfen" }
-        return model.orcaNotice == nil ? "Bots und Chats werden von Orca gelesen" : "Starte Orca, dann erscheinen alle Chats"
+        if model.status.title == L10n.t("Orca nicht gefunden") { return L10n.t("Pfad zur Orca-Programmdatei prüfen") }
+        return model.orcaNotice == nil ? L10n.t("Bots und Chats werden von Orca gelesen") : L10n.t("Starte Orca, dann erscheinen alle Chats")
     }
 
     private var searchField: some View {
@@ -435,7 +435,7 @@ struct DestinationsPage: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12))
                 .foregroundColor(VDStyle.swiftUIFaint)
-            TextField("Chats durchsuchen", text: $model.destinationQuery)
+            TextField(L10n.t("Chats durchsuchen"), text: $model.destinationQuery)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundColor(VDStyle.swiftUIText)
@@ -510,8 +510,8 @@ struct AppearancePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Darstellung", intro: "Wie das Panel aussieht.")
-            Card(title: "Transparenz des Panels") {
+            PageHeader(title: L10n.t("Darstellung"), intro: L10n.t("Wie das Panel aussieht."))
+            Card(title: L10n.t("Transparenz des Panels")) {
                 HStack(spacing: 12) {
                     Slider(
                         value: Binding(get: { model.transparency }, set: model.actions.setTransparency),
@@ -533,7 +533,7 @@ struct AppearancePage: View {
             LinearGradient(colors: VDStyle.swiftUIGradient, startPoint: .topLeading, endPoint: .bottomTrailing)
             HStack(spacing: 9) {
                 Circle().fill(VDStyle.swiftUIRecording).frame(width: 9, height: 9)
-                Text("Bitte morgen den Termin bestätigen…")
+                Text(L10n.t("Bitte morgen den Termin bestätigen…"))
                     .font(.system(size: 12.5))
                     .foregroundColor(VDStyle.swiftUIText)
                     .lineLimit(1)
@@ -566,19 +566,19 @@ struct AboutPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Über Voice Drop", intro: "Version \(version) · Sprachnotizen für deine Orca-Agenten.")
+            PageHeader(title: L10n.t("Über Voice Drop"), intro: L10n.t("Version %@ · Sprachnotizen für deine Orca-Agenten.", version))
             Card {
-                Line(title: "Datenschutz", detail: "Erkennung nur auf diesem Mac. Kein Netz, keine Telemetrie.", divider: false) { EmptyView() }
-                Line(title: "Lizenzen", detail: "transcribe.cpp, ggml (MIT) · miniz · Silero VAD") {
-                    QuietButton(title: "Anzeigen", action: model.actions.revealLicenses)
+                Line(title: L10n.t("Datenschutz"), detail: L10n.t("Erkennung nur auf diesem Mac. Kein Netz, keine Telemetrie."), divider: false) { EmptyView() }
+                Line(title: L10n.t("Lizenzen"), detail: "transcribe.cpp, ggml (MIT) · miniz · Silero VAD") {
+                    QuietButton(title: L10n.t("Anzeigen"), action: model.actions.revealLicenses)
                 }
-                Line(title: "Fehlerprotokoll", detail: "~/Library/Logs/VoiceDrop.log") {
-                    QuietButton(title: "Im Finder", action: model.actions.revealErrorLog)
+                Line(title: L10n.t("Fehlerprotokoll"), detail: "~/Library/Logs/VoiceDrop.log") {
+                    QuietButton(title: L10n.t("Im Finder"), action: model.actions.revealErrorLog)
                 }
             }
             Card {
-                Line(title: "Sprachprotokoll (Fehlersuche)",
-                     detail: "Zeichnet auf, was du sagst. Nur auf diesem Mac.", divider: false) {
+                Line(title: L10n.t("Sprachprotokoll (Fehlersuche)"),
+                     detail: L10n.t("Zeichnet auf, was du sagst. Nur auf diesem Mac."), divider: false) {
                     Toggle("", isOn: Binding(get: { model.debugSpeech }, set: model.actions.setDebugSpeech))
                         .toggleStyle(.switch)
                         .labelsHidden()

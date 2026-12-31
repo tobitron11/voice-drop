@@ -17,9 +17,9 @@ public enum HotkeyCapture {
 
         public var hint: String {
             switch self {
-            case .needsModifier: return "Mindestens ⌘, ⌃ oder ⌥ dazunehmen."
-            case .systemShortcut(let display): return "\(display) gehört dem System. Bitte ein anderes."
-            case .unsupportedKey: return "Diese Taste geht nicht. Buchstabe, Zahl, Leertaste oder F-Taste nehmen."
+            case .needsModifier: return L10n.t("Mindestens ⌘, ⌃ oder ⌥ dazunehmen.")
+            case .systemShortcut(let display): return L10n.t("%@ gehört dem System. Bitte ein anderes.", display)
+            case .unsupportedKey: return L10n.t("Diese Taste geht nicht. Buchstabe, Zahl, Leertaste oder F-Taste nehmen.")
             }
         }
     }

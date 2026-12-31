@@ -15,11 +15,11 @@ public enum InboxRunner {
         /// Short German text for the HUD (after "✗ ").
         public var hudMessage: String {
             switch self {
-            case .notExecutable: return "Inbox nicht gefunden"
-            case .launchFailed: return "Inbox startet nicht"
+            case .notExecutable: return L10n.t("Inbox nicht gefunden")
+            case .launchFailed: return L10n.t("Inbox startet nicht")
             case .exit(_, let line?): return line
-            case .exit(let code, nil): return "Inbox Fehler (\(code))"
-            case .timedOut: return "Inbox antwortet nicht"
+            case .exit(let code, nil): return L10n.t("Inbox Fehler (%d)", Int(code))
+            case .timedOut: return L10n.t("Inbox antwortet nicht")
             }
         }
 

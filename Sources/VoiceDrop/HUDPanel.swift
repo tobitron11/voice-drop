@@ -18,7 +18,7 @@ final class HUDPanel {
     private let label = NSTextField(labelWithString: "")
     private let waveform = CapsuleWaveformView(barCount: 18)
     private let keyCap = KeyCapView(text: "esc")
-    private let escLabel = NSTextField(labelWithString: "abbrechen")
+    private let escLabel = NSTextField(labelWithString: L10n.t("abbrechen"))
     private var fadeGeneration = 0
     private var current: PillPresentation?
 
@@ -88,6 +88,7 @@ final class HUDPanel {
         waveform.active = pill.showsWaveform
         keyCap.isHidden = !pill.escHint
         escLabel.isHidden = !pill.escHint
+        escLabel.stringValue = L10n.t("abbrechen")
         label.sizeToFit()
         escLabel.sizeToFit()
 

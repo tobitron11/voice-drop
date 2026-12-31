@@ -1,4 +1,5 @@
 import AppKit
+import VoiceDropCore
 import SwiftUI
 
 /// The settings window's content: a sidebar with the six pages and the page
@@ -45,7 +46,7 @@ struct SettingsView: View {
                     Text("Voice Drop")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(VDStyle.swiftUIText)
-                    Text("Einstellungen")
+                    Text(L10n.t("Einstellungen"))
                         .font(.system(size: 11))
                         .foregroundColor(VDStyle.swiftUISecondary)
                 }
@@ -62,7 +63,7 @@ struct SettingsView: View {
                 HStack(spacing: 7) {
                     Image(systemName: "power")
                         .font(.system(size: 11, weight: .semibold))
-                    Text("Voice Drop beenden")
+                    Text(L10n.t("Voice Drop beenden"))
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundColor(VDStyle.swiftUIText)
@@ -74,7 +75,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("q", modifiers: .command)
-            .help("Voice Drop beenden (⌘Q)")
+            .help(L10n.t("Voice Drop beenden (⌘Q)"))
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)

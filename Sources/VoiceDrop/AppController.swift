@@ -414,7 +414,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         hotkeys.suspend()
         model.hotkeyRecording = true
         model.hotkeyPreviewCaps = []
-        model.hotkeyRecordingHint = "Neue Kombination drücken · Esc bricht ab"
+        model.hotkeyRecordingHint = L10n.t("Neue Kombination drücken · Esc bricht ab")
         model.hotkeyRecordingIsError = false
         hotkeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             guard let self else { return event }
@@ -444,7 +444,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             guard hotkeys.register(new) else {
                 model.hotkeyPreviewCaps = new.keyCaps(keyLabel: KeyboardLayout.label(for: new))
-                model.hotkeyRecordingHint = "\(KeyboardLayout.display(new)) ist schon belegt. Andere Kombination drücken."
+                model.hotkeyRecordingHint = L10n.t("%@ ist schon belegt. Andere Kombination drücken.", KeyboardLayout.display(new))
                 model.hotkeyRecordingIsError = true
                 return true
             }
@@ -638,8 +638,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         set(\.orcaNotice, orcaStatus?.notice)
         set(\.hotkeyCaps, hotkey.keyCaps(keyLabel: KeyboardLayout.label(for: hotkey)))
         var notes: [String] = []
-        if !hotkeyRegistered { notes.append("belegt, nicht aktiv") }
-        if hotkeySettingInvalid { notes.append("Einstellung ungültig, Standard wird benutzt") }
+        if !hotkeyRegistered { notes.append(L10n.t("belegt, nicht aktiv")) }
+        if hotkeySettingInvalid { notes.append(L10n.t("Einstellung ungültig, Standard wird benutzt")) }
         set(\.hotkeyNote, notes.isEmpty ? nil : notes.joined(separator: " · "))
 
         let resolution = currentResolution()
@@ -650,7 +650,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             model.currentDestination = resolution.destination
         }
         if case .missing(let label)? = resolution.notice {
-            set(\.destinationNotice, "„\(label)“ gibt es nicht mehr – sende an Chief of Staff")
+            set(\.destinationNotice, L10n.t("„%@“ gibt es nicht mehr – sende an Chief of Staff", label))
         } else {
             set(\.destinationNotice, nil)
         }
@@ -676,8 +676,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         set(\.microphones, devices)
         set(\.microphoneUID, choice.device?.uid)
         if choice.storedDeviceMissing {
-            let name = defaults.string(forKey: Keys.inputDeviceName) ?? "Gewähltes Mikrofon"
-            set(\.microphoneNote, "\(name) nicht verbunden – Systemstandard")
+            let name = defaults.string(forKey: Keys.inputDeviceName) ?? L10n.t("Gewähltes Mikrofon")
+            set(\.microphoneNote, L10n.t("%@ nicht verbunden – Systemstandard", name))
         } else {
             set(\.microphoneNote, nil)
         }
@@ -688,9 +688,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         set(\.permissions, permissionRows.map { row in
             PermissionRow(
                 kind: row.kind, title: row.name,
-                detail: row.kind == .speech ? "Nur für Apples Erkennung nötig" : nil,
+                detail: row.kind == .speech ? L10n.t("Nur für Apples Erkennung nötig") : nil,
                 allowed: row.access == .allowed,
-                actionTitle: { switch row.access { case .allowed: nil; case .notAsked: "Erlauben"; case .denied: "Öffnen…" } }())
+                actionTitle: { switch row.access { case .allowed: nil; case .notAsked: L10n.t("Erlauben"); case .denied: L10n.t("Öffnen…") } }())
         })
         set(\.debugSpeech, defaults.bool(forKey: Keys.debugSpeech))
     }
@@ -711,8 +711,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private var permissionRows: [(kind: PermissionRow.Kind, name: String, access: Recorder.Access, pane: String)] {
-        [(.microphone, "Mikrofon", Recorder.microphoneAccess, "Privacy_Microphone"),
-         (.speech, "Spracherkennung", Recorder.speechAccess, "Privacy_SpeechRecognition")]
+        [(.microphone, L10n.t("Mikrofon"), Recorder.microphoneAccess, "Privacy_Microphone"),
+         (.speech, L10n.t("Spracherkennung"), Recorder.speechAccess, "Privacy_SpeechRecognition")]
     }
 
     /// The button of a permission row: ask, or open the privacy pane when it was denied.
@@ -757,11 +757,11 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         switch resolution.notice {
         case .orcaUnreachable?:
-            menu.addItem(info("Orca läuft nicht"))
+            menu.addItem(info(L10n.t("Orca läuft nicht")))
         case .missing(let label)?:
-            menu.addItem(info("„\(label)“ gibt es nicht mehr – sende an Chief of Staff"))
+            menu.addItem(info(L10n.t("„%@“ gibt es nicht mehr – sende an Chief of Staff", label)))
         case nil where directory == nil:
-            menu.addItem(info(loadingDirectory ? "Lade…" : "Noch nicht geladen"))
+            menu.addItem(info(loadingDirectory ? L10n.t("Lade…") : L10n.t("Noch nicht geladen")))
         case nil:
             break
         }
@@ -785,7 +785,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
 
         menu.addItem(.separator())
-        let other = NSMenuItem(title: "Weitere…", action: #selector(showMoreChats(_:)), keyEquivalent: "")
+        let other = NSMenuItem(title: L10n.t("Weitere…"), action: #selector(showMoreChats(_:)), keyEquivalent: "")
         other.target = self
         menu.addItem(other)
     }
@@ -925,10 +925,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         failedModels.insert(key)
         refreshModel()
         // Shown now if idle, else right after the current drop or panel ends.
-        pendingEnginePill = "Modell nicht geladen – Apple"
+        pendingEnginePill = L10n.t("Modell nicht geladen – Apple")
         if case .idle = machine.state {
             pendingEnginePill = nil
-            dispatch(.failed("Modell nicht geladen – Apple"))
+            dispatch(.failed(L10n.t("Modell nicht geladen – Apple")))
         }
     }
 
@@ -941,11 +941,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func engineNote() -> String? {
         switch currentEngine().problem {
         case nil: return nil
-        case .notice(.modelMissing(let name))?: return "Gewähltes Modell „\(name)“ nicht gefunden – Apple wird benutzt."
-        case .notice(.orcaSettingsUnreadable)?: return "Orcas Einstellung ist nicht lesbar – Apple wird benutzt."
-        case .notice(.orcaModelNotInstalled(let name))?: return "Orcas Modell „\(name)“ ist nicht installiert – Apple wird benutzt."
-        case .noVAD?: return "Das Silero-VAD-Modell fehlt in Orcas Modellordner – Apple wird benutzt."
-        case .loadFailed(let name)?: return "„\(name)“ ließ sich nicht laden – Apple wird benutzt."
+        case .notice(.modelMissing(let name))?: return L10n.t("Gewähltes Modell „%@“ nicht gefunden – Apple wird benutzt.", name)
+        case .notice(.orcaSettingsUnreadable)?: return L10n.t("Orcas Einstellung ist nicht lesbar – Apple wird benutzt.")
+        case .notice(.orcaModelNotInstalled(let name))?: return L10n.t("Orcas Modell „%@“ ist nicht installiert – Apple wird benutzt.", name)
+        case .noVAD?: return L10n.t("Das Silero-VAD-Modell fehlt in Orcas Modellordner – Apple wird benutzt.")
+        case .loadFailed(let name)?: return L10n.t("„%@“ ließ sich nicht laden – Apple wird benutzt.", name)
         }
     }
 

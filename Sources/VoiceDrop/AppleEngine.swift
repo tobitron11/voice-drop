@@ -13,19 +13,19 @@ final class AppleEngine: SpeechEngine {
         case .allowed: break
         case .notAsked:
             AppleEngine.requestMissingAccess()
-            return .failure(Recorder.Problem(message: "Spracherkennung erst erlauben"))
-        case .denied: return .failure(Recorder.Problem(message: "Spracherkennung nicht erlaubt"))
+            return .failure(Recorder.Problem(message: L10n.t("Spracherkennung erst erlauben")))
+        case .denied: return .failure(Recorder.Problem(message: L10n.t("Spracherkennung nicht erlaubt")))
         }
         switch AppleEngine.microphoneAccess {
         case .allowed: break
         case .notAsked:
             AppleEngine.requestMissingAccess()
-            return .failure(Recorder.Problem(message: "Mikrofon erst erlauben"))
-        case .denied: return .failure(Recorder.Problem(message: "Kein Mikrofonzugriff"))
+            return .failure(Recorder.Problem(message: L10n.t("Mikrofon erst erlauben")))
+        case .denied: return .failure(Recorder.Problem(message: L10n.t("Kein Mikrofonzugriff")))
         }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.appleLocale(preferred: Locale.preferredLanguages))),
               recognizer.supportsOnDeviceRecognition
-        else { return .failure(Recorder.Problem(message: "Lokale Erkennung nicht verfügbar")) }
+        else { return .failure(Recorder.Problem(message: L10n.t("Lokale Erkennung nicht verfügbar"))) }
         return .success(AppleRequest(recognizer: recognizer, onResult: onResult))
     }
 

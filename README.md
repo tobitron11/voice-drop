@@ -95,6 +95,8 @@ The inbox call is always `inbox --to <address> <text>`, the Chief of Staff inclu
 
 With the icon switched off (`defaults write local.voicedrop showMenuBarIcon -bool false`) there is no status item and no Dock icon; open the app again (`open -a "Voice Drop"`, Spotlight) to get the window back; **Voice Drop beenden** is at the bottom of its sidebar.
 
+**Language.** Voice Drop's texts come in German and English. **Allgemein → Sprache der App** switches between System, Deutsch and English (`defaults write local.voicedrop appLanguage en`, or `de`, or `system`). System follows the Mac: German if it prefers German, English otherwise. The change applies at once; macOS's own dialogs (the permission prompts, the file picker) follow from the next launch. The German texts are the source: the English ones live in `Resources/en.lproj/Localizable.strings`, keyed by the German text.
+
 When Orca can't be reached, Voice Drop says so: the popover's status and alert row, the card on **Senden an**, the amber badge on the icon, the `✗` pill on a failed drop, and, with the icon hidden, one pill at launch. `Orca läuft nicht` means the CLI is there but the app or its runtime doesn't answer; `Orca nicht gefunden` means the CLI path isn't an executable. Dictation keeps working; only sending needs Orca.
 
 ## Speech engines
