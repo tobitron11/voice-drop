@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import VoiceDropCore
 
 /// Wires hotkey, recorder, HUD and inbox to the DropMachine and owns the
@@ -7,6 +8,9 @@ import VoiceDropCore
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var machine = DropMachine()
     private let hotkeys = HotkeyCenter()
+    /// Esc, only while a Quick Mode drop is running: once as it is, once with
+    /// the modifiers of the hotkey (which are still held while you speak).
+    private let escapeKeys = [HotkeyCenter(), HotkeyCenter()]
     private let recorder = Recorder()
     private let hud = HUDPanel()
     private var statusItem: NSStatusItem?
@@ -65,6 +69,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loadHotkey()
         hotkeys.onPressed = { [weak self] in self?.dispatch(.pressed(at: ProcessInfo.processInfo.systemUptime)) }
         hotkeys.onReleased = { [weak self] in self?.dispatch(.released(at: ProcessInfo.processInfo.systemUptime)) }
+        for center in escapeKeys {
+            center.onPressed = { [weak self] in self?.dispatch(.cancelRequested) }
+        }
         hotkeyRegistered = hotkeys.register(hotkey)
 
         recorder.onEvent = { [weak self] event in self?.dispatch(event) }
@@ -118,6 +125,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recorder.cancel()
         normalMode?.shutdownSpeech()
         hotkeys.unregister()
+        escapeKeys.forEach { $0.unregister() }
         // After the cancels above (they are queued first): the Metal backend
         // aborts if models are still alive at exit.
         localEngines.values.forEach { $0.shutdown() }
@@ -129,11 +137,31 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let effects = machine.handle(event)
         hud.render(machine.hud)
         for effect in effects { run(effect) }
+        updateEscapeKeys()
         if launchNoticePending { showLaunchNoticeIfDue() }
         if let text = pendingEnginePill, case .idle = machine.state {
             pendingEnginePill = nil
             // Only if Apple is still standing in for the failed model.
             if case .loadFailed? = currentEngine().problem { dispatch(.failed(text)) }
+        }
+    }
+
+    /// Esc is ours only while a drop can still be cancelled (listening or
+    /// transcribing), so other apps keep their Esc the rest of the time.
+    private func updateEscapeKeys() {
+        let wanted: Bool
+        switch machine.state {
+        case .listening, .transcribing: wanted = true
+        default: wanted = false
+        }
+        guard wanted else {
+            escapeKeys.forEach { $0.suspend() }
+            return
+        }
+        let escape = UInt32(kVK_Escape)
+        escapeKeys[0].register(Hotkey(keyCode: escape, modifiers: 0, keyName: "escape"))
+        if hotkey.modifiers != 0 {
+            escapeKeys[1].register(Hotkey(keyCode: escape, modifiers: hotkey.modifiers, keyName: "escape"))
         }
     }
 

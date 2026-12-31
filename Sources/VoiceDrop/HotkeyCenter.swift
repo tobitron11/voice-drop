@@ -13,7 +13,10 @@ final class HotkeyCenter {
     private(set) var active: Hotkey?
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
-    private var nextID: UInt32 = 1
+    /// Ids are unique across all centers: every center's handler hears every
+    /// hotkey of the app, and each must react only to its own.
+    private nonisolated(unsafe) static var nextID: UInt32 = 1
+    private var ownID: UInt32 = 0
     private static let signature: OSType = 0x5644_5250  // "VDRP"
 
     /// Registers `hotkey`. On failure (another app owns it) the previous
@@ -24,8 +27,8 @@ final class HotkeyCenter {
         guard installHandler() else { return false }
 
         var newRef: EventHotKeyRef?
-        let id = EventHotKeyID(signature: HotkeyCenter.signature, id: nextID)
-        nextID += 1
+        let id = EventHotKeyID(signature: HotkeyCenter.signature, id: HotkeyCenter.nextID)
+        HotkeyCenter.nextID += 1
         let status = RegisterEventHotKey(hotkey.keyCode, hotkey.modifiers, id, GetApplicationEventTarget(), 0, &newRef)
         guard status == noErr, let newRef else {
             FileLog.error("hotkey not registered", code: status)
@@ -33,6 +36,7 @@ final class HotkeyCenter {
         }
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
         hotKeyRef = newRef
+        ownID = id.id
         active = hotkey
         return true
     }
@@ -71,6 +75,13 @@ final class HotkeyCenter {
         guard let event, let userData else { return OSStatus(eventNotHandledErr) }
         let kind = GetEventKind(event)
         let center = Unmanaged<HotkeyCenter>.fromOpaque(userData).takeUnretainedValue()
+        var hotKeyID = EventHotKeyID()
+        let got = GetEventParameter(
+            event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+            nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
+        // Not ours: pass it on to the next center's handler.
+        let isOurs = MainActor.assumeIsolated { got == noErr && hotKeyID.id == center.ownID }
+        guard isOurs else { return OSStatus(eventNotHandledErr) }
         MainActor.assumeIsolated {
             if kind == UInt32(kEventHotKeyPressed) {
                 center.onPressed?()

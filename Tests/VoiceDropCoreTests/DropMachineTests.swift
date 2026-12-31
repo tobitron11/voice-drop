@@ -13,7 +13,7 @@ import Testing
         #expect(m.handle(.pressed(at: 10)) == [.confirmHold(after: 0.3, since: 10), .startRecording])
         #expect(m.hud == nil)  // not yet: it may still turn out to be a tap
         m.handle(.holdElapsed(since: 10))
-        #expect(m.hud?.text == "● Hört zu…")
+        #expect(m.hud?.text.hasPrefix("● Hört zu…") == true)
         #expect(m.hud?.showsLevel == true)
 
         #expect(m.handle(.released(at: 12)) == [.finishRecording])
@@ -186,7 +186,7 @@ import Testing
         #expect(m.handle(.holdElapsed(since: 7)) == [])
         #expect(m.hud?.style == .listening)
         #expect(m.handle(.released(at: 9)) == [.finishRecording])
-        #expect(m.hud?.text == "… Verarbeite")
+        #expect(m.hud?.text.hasPrefix("… Verarbeite") == true)
     }
 
     @Test func aTimerFromAnEarlierPressIsIgnored() {
@@ -218,5 +218,81 @@ import Testing
         m.handle(.feedbackExpired(token: 1))
         m.handle(.pressed(at: 10))
         #expect(m.hud == nil)
+    }
+
+    // MARK: Cancelling a Quick Mode drop
+
+    @Test func cancelWhileListeningThrowsTheRecordingAway() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
+        #expect(m.state == .done(.cancelled))
+        #expect(m.hud?.text == "Abgebrochen")
+        // Letting go of the hotkey afterwards does not send anything.
+        #expect(m.handle(.released(at: 3)) == [])
+        #expect(m.handle(.transcript("zu spät")) == [])
+        #expect(m.handle(.feedbackExpired(token: 1)) == [])
+        #expect(m.state == .idle)
+    }
+
+    @Test func cancelWhileTranscribingDropsTheLateText() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        m.handle(.released(at: 3))
+        #expect(m.state == .transcribing(holdSeconds: 2))
+        #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
+        #expect(m.handle(.transcript("Das wäre gesendet worden")) == [])
+        #expect(m.state == .done(.cancelled))
+    }
+
+    @Test func cancelBeforeTheHoldIsConfirmedWorksToo() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
+        // The tap's timer must not revive anything.
+        #expect(m.handle(.holdElapsed(since: 1)) == [])
+        #expect(m.hud?.text == "Abgebrochen")
+    }
+
+    @Test func cancelDoesNothingWhenThereIsNothingToCancel() {
+        var idle = DropMachine()
+        #expect(idle.handle(.cancelRequested) == [])
+        #expect(idle.state == .idle)
+
+        var sending = DropMachine()
+        sending.handle(.pressed(at: 1))
+        sending.handle(.released(at: 3))
+        sending.handle(.transcript("Text"))
+        #expect(sending.state == .sending)
+        #expect(sending.handle(.cancelRequested) == [])  // already on its way
+        #expect(sending.state == .sending)
+
+        var panel = DropMachine()
+        panel.handle(.pressed(at: 1))
+        panel.handle(.released(at: 1.1))
+        #expect(panel.state == .normalMode)
+        #expect(panel.handle(.cancelRequested) == [])
+    }
+
+    @Test func pressingAgainAfterACancelStartsFresh() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        m.handle(.cancelRequested)
+        m.handle(.released(at: 2))
+        #expect(m.handle(.pressed(at: 4)) == [.confirmHold(after: 0.3, since: 4), .startRecording])
+        #expect(m.state == .listening(since: 4))
+        #expect(m.hud == nil)
+    }
+
+    @Test func thePillSaysHowToCancel() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        #expect(m.hud?.text.contains("Esc") == true)
+        m.handle(.released(at: 3))
+        #expect(m.hud?.text.contains("Esc") == true)
     }
 }

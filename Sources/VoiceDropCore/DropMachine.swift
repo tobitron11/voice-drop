@@ -17,6 +17,8 @@ public struct DropMachine: Equatable, Sendable {
         case sent(to: String)
         case nothingUnderstood
         case error(String)
+        /// The user threw the recording away (Esc).
+        case cancelled
     }
 
     public enum State: Equatable, Sendable {
@@ -48,6 +50,8 @@ public struct DropMachine: Equatable, Sendable {
         /// The hold threshold passed since the press at `since`. Only then is
         /// the press known not to be a tap, and the "listening" pill may show.
         case holdElapsed(since: Double)
+        /// The user pressed Esc during a Quick Mode drop.
+        case cancelRequested
     }
 
     public enum Effect: Equatable, Sendable {
@@ -77,6 +81,7 @@ public struct DropMachine: Equatable, Sendable {
     public static let sentFeedbackSeconds = 1.5
     public static let emptyFeedbackSeconds = 1.5
     public static let errorFeedbackSeconds = 2.5
+    public static let cancelledFeedbackSeconds = 1.0
 
     public private(set) var state: State = .idle
     private var timerToken = 0
@@ -99,6 +104,12 @@ public struct DropMachine: Equatable, Sendable {
             // The timer first: starting the recorder can take a moment, and the
             // threshold counts from the press.
             return [.confirmHold(after: SendPolicy.minimumHold, since: t), .startRecording]
+
+        case (.listening, .cancelRequested), (.transcribing, .cancelRequested):
+            // Throw the recording away. A transcript that is still on its way
+            // finds the machine in `.done` and is ignored.
+            pressedAt = nil
+            return [.cancelRecording] + show(.cancelled)
 
         case (.listening(let since), .holdElapsed(let pressed)):
             if since == pressed { holdConfirmed = true }
@@ -177,6 +188,7 @@ public struct DropMachine: Equatable, Sendable {
         case .sent(_): seconds = Self.sentFeedbackSeconds
         case .nothingUnderstood: seconds = Self.emptyFeedbackSeconds
         case .error: seconds = Self.errorFeedbackSeconds
+        case .cancelled: seconds = Self.cancelledFeedbackSeconds
         }
         return [.dismissAfter(seconds: seconds, token: timerToken)]
     }
@@ -197,11 +209,13 @@ public struct DropMachine: Equatable, Sendable {
     public var hud: HUD? {
         switch state {
         case .idle, .normalMode: return nil
-        case .listening: return holdConfirmed ? HUD(text: "● Hört zu…", style: .listening) : nil
-        case .transcribing, .sending: return HUD(text: "… Verarbeite", style: .working)
+        case .listening: return holdConfirmed ? HUD(text: "● Hört zu…  ·  Esc: abbrechen", style: .listening) : nil
+        case .transcribing: return HUD(text: "… Verarbeite  ·  Esc: abbrechen", style: .working)
+        case .sending: return HUD(text: "… Verarbeite", style: .working)
         case .done(.sent(let label)): return HUD(text: "✓ An \(label)", style: .success)
         case .done(.nothingUnderstood): return HUD(text: "Nichts verstanden", style: .neutral)
         case .done(.error(let message)): return HUD(text: "✗ \(message)", style: .error)
+        case .done(.cancelled): return HUD(text: "Abgebrochen", style: .neutral)
         }
     }
 }

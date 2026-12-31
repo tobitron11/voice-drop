@@ -13,6 +13,7 @@ One hotkey (default **Control+Option+Space**), two modes:
 Quick Mode:
 
 - While you hold, a small pill appears below the menu bar: `● Hört zu…` with a level meter. It never takes focus from the app you are in.
+- **Esc cancels** while you hold the hotkey and during the short wait after you let go (until the text is sent). The pill says `Abgebrochen`; nothing is sent. Press the hotkey again to start over. Esc belongs to Voice Drop only during that time, with or without the hotkey's modifiers still held; the rest of the time other apps keep it.
 - Let go: Voice Drop waits up to 3 s (12 s with a local speech model, whose first use can take a few seconds) for the final text, then calls the inbox. The pill shows:
   - `✓ An <destination>` for 1.5 s, then fades out
   - `Nichts verstanden` when no text came out
