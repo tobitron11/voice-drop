@@ -144,7 +144,14 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
     // Everything below is touched on `holder.queue` only.
     private var vad: VadSession?
     private var resampler: PCMResampler?
-    private var cutter = PhraseCutter()
+    /// 0.25 s of preroll, not Orca's 0.4 s: a longer one pulls the end of the
+    /// previous word or a breath into the phrase, and Parakeet then returns
+    /// nothing (measured on German test audio; 0.15 s cuts word starts).
+    private var cutter: PhraseCutter = {
+        var config = PhraseCutter.Config()
+        config.prerollSeconds = 0.25
+        return PhraseCutter(config: config)
+    }()
     /// Recent 16 kHz mono samples; `base` is the absolute index of `pcm[0]`.
     private var pcm: [Float] = []
     private var base = 0

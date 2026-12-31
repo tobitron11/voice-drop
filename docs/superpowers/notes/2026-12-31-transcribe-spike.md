@@ -37,3 +37,7 @@ Streaming VAD (`vad.streamFeed`, 100 ms chunks) with Orca's thresholds: speech s
 - Silero VAD from the same Orca folder is required for phrase mode; models are loaded as a pair. If the VAD file is missing, fall back to cutting by the 30 s limit only, or to Apple (decide in the plan).
 - The library allows one compute at a time per model (the Swift binding returns `.busy` otherwise): serialize all `run` calls on one queue.
 - Streaming-capable models (Voxtral realtime, Nemotron streaming, Moonshine streaming, Parakeet unified) exist; they could give live words later but are not what Orca has installed.
+
+## Follow-up: the lost phrase (found while building the engine)
+
+The empty "Das Meer." phrase was not a state-machine bug. The phrase range was right, but with Orca's 0.4 s preroll the model got the end of the previous word or a breath in front of a one-word phrase and returned nothing (or "Mm-hmm."). Trimming 0.2 s from the start gave "Das Meer.". Preroll values on three German test files: 0.4 s loses a phrase, 0.25 s keeps everything, 0.15 s and 0.1 s clip word starts ("Das Eis." lost). Voice Drop uses 0.25 s. The end-to-end harness is `Spikes/engine-check` (runs the app's real `LocalModelEngine.swift` on a WAV, fed like a 48 kHz stereo microphone; cold first request 2.9 s after end of audio including model load, warm 0.1 to 0.6 s for 29 s of audio fed at once).
