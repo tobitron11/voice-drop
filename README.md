@@ -11,12 +11,54 @@ A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey
   - **Language**: Deutsch (de-DE) or English (en-US), each marked when the Mac has no on-device model for it
   - the microphone and speech recognition permissions
   - Quit
-- Hold **Control+Option+Space** to talk. A small pill appears below the menu bar: `● Hört zu…` with a level meter. It never takes focus from the app you are in.
+One hotkey (default **Control+Option+Space**), two modes:
+
+- **Hold** it (0.3 s or longer): Quick Mode. Speak, let go, it is sent.
+- **Tap** it (let go in under 0.3 s): Normal Mode, a quick-entry panel (see below).
+
+Quick Mode:
+
+- While you hold, a small pill appears below the menu bar: `● Hört zu…` with a level meter. It never takes focus from the app you are in.
 - Let go: Voice Drop waits up to 3 s for the final text, then calls the inbox. The pill shows:
   - `✓ An <destination>` for 1.5 s, then fades out
   - `Nichts verstanden` when no text came out
-  - `✗ …` with a short reason on an error (for example `✗ Inbox Fehler (1)`)
-- Letting go in under 0.3 s cancels without a trace (an accidental tap).
+  - `✗ …` with a short reason on an error: the inbox script's own line (for example `✗ Orca läuft nicht`), or `✗ Inbox Fehler (<code>)`
+
+### Normal Mode
+
+A tap opens a slim, rounded, translucent panel in the upper third of the screen the pointer is on (light or dark like the system). It takes the keyboard focus and gives it back to the app you came from when it closes.
+
+Top to bottom:
+
+1. A destination chip, `→ Chief of Staff`. A click opens the same destination list as the menu; a choice there is the same setting.
+2. Attachment thumbnails, each with an ✕ (only when there are any).
+3. A text field that starts at one line and grows to about six.
+4. Mic button with a live waveform, a lock toggle, `+` for a file, and the send button.
+
+Speaking:
+
+- Push-to-talk by default: hold the mic button, or hold the hotkey while the panel is open. Let go and the text settles.
+- The lock toggle (next to the mic) switches to locked: it records all the time, until you unlock, send or close. A click on the mic then pauses and resumes. The lock icon and the moving waveform show that it is recording. The choice is remembered (`micLocked`); with the lock on, recording starts as soon as the panel opens.
+- Text streams into the field as you speak, in the language and from the microphone chosen in the menu, on-device only. You can type and edit at any time; new speech goes on at the cursor.
+
+Keys:
+
+- Enter sends. Shift+Enter (or Option+Enter) is a new line.
+- Esc throws the panel away. With more than 200 characters it asks first: press Esc a second time.
+- ⌘V pastes an image from the clipboard. Text on the clipboard pastes as text.
+
+Attachments: paste (⌘V), drag and drop of image files or images, or `+` for a file picker. png, jpg, heic, gif and pdf are allowed. On send, each one is written to `~/.fde-workspace/attachments/<YYYYMMDD-HHMMSS>-<n>.<ext>` (file mode 600, folder 700). The message is the text, a blank line, `Anhänge:`, then one absolute path per line:
+
+```
+Bitte den Fehler ansehen.
+
+Anhänge:
+/Users/you/.fde-workspace/attachments/20261231-101500-1.png
+```
+
+The panel closes with the same pill as Quick Mode (`✓ An <destination>`). If the send fails, the panel stays open with your text and shows the error under the text field. Files written for a send that was then discarded are deleted again.
+
+The panel can be dragged by its background or the chip. Its spot is remembered per screen (`panelOrigin`); a spot that is off-screen falls back to the centre of the upper third.
 
 ### Send to
 
@@ -32,13 +74,14 @@ The default is `bot:Chief of Staff`. The choice is stored in `defaults` as `dest
 - If Orca can't be reached, the submenu shows `Orca läuft nicht` and the stored choice stays as it is.
 - Before a drop to anything but the Chief of Staff, Voice Drop checks the destination with Orca the same way.
 
-The inbox call is `inbox --to <address> <text>`. For the Chief of Staff it is still the plain `inbox <text>`, until `--to` has landed in every inbox (`InboxCommand.alwaysPassDestination` in the code).
+The inbox call is always `inbox --to <address> <text>`, the Chief of Staff included.
 
 ### Privacy
 
 - Recognition is on-device only (`requiresOnDeviceRecognition = true`), in the language from the menu. If the Mac has no on-device model for it, Voice Drop refuses with `Lokale Erkennung nicht verfügbar`. It never falls back to Apple's servers.
 - No network calls, no telemetry, no hooks. The only processes it starts are the inbox script and the two read-only `orca … list --json` calls.
-- Every process is started directly with an argument array, no shell. The inbox output is discarded.
+- Every process is started directly with an argument array, no shell. Of the inbox output only the first line is kept, to show it in the pill or the panel on an error; it is never logged.
+- Attachments stay on this Mac, in `~/.fde-workspace/attachments` (folder 700, files 600). Only their paths go into the message.
 - Errors go to `~/Library/Logs/VoiceDrop.log`: a fixed message plus an error domain and code. Never the text you spoke.
 
 ## Build
@@ -54,8 +97,8 @@ make install       # copies it to ~/Applications and prints the login-item steps
 
 Layout:
 
-- `Sources/VoiceDropCore`: pure logic with tests. Hotkey parsing, the send decision (hold time, empty text), the inbox command and its runner, Orca JSON parsing and the destination fallback, the input device and language choice, the drop state machine, the log line format.
-- `Sources/VoiceDrop`: the app. Carbon hotkey, Core Audio device list, AVAudioEngine plus Speech, the HUD panel, the menu.
+- `Sources/VoiceDropCore`: pure logic with tests. Hotkey parsing, the send decision (hold time, empty text), the inbox command and its runner, Orca JSON parsing and the destination fallback, the input device and language choice, Normal Mode (message body, attachment files, mic lock, panel placement), the drop state machine, the log line format.
+- `Sources/VoiceDrop`: the app. Carbon hotkey, Core Audio device list, AVAudioEngine plus Speech, the HUD panel, the Normal Mode panel, the menu.
 - `Resources/Info.plist`: bundle id `local.voicedrop`, `LSUIElement`, German permission texts.
 
 Don't start it with `swift run`. Microphone and speech access need the app bundle and its Info.plist.
@@ -87,7 +130,7 @@ tccutil reset SpeechRecognition local.voicedrop
 
 ## Settings
 
-All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; you can also set them by hand.
+All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; the panel writes `micLocked` and `panelOrigin`. You can also set them by hand.
 
 Hotkey (default `ctrl+opt+space`). The easy way is the menu item **Hotkey: … – Ändern…**. It opens a small window that records the next key combination you press in that window (a local key monitor, so no extra permission). It needs ⌘, ⌃ or ⌥, and refuses well-known system shortcuts such as ⌘Q, ⌘W, ⌘Tab and ⌘Space. **Übernehmen** saves it and switches at once. If another app already owns the combination, the old hotkey stays and the window says so. While the window is open, the old hotkey is paused, so you can record it again. Escape cancels.
 
