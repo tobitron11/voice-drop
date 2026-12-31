@@ -7,7 +7,7 @@ enum Recorder {
 }
 enum AppleEngine {
     static var microphoneAccess: Recorder.Access { .allowed }
-    static func requestMissingAccess() {}
+    static func requestMissingAccess(includeSpeech: Bool = true) {}
 }
 enum FileLog {
     static func error(_ message: StaticString, _ error: Error? = nil) { print("LOG: \(message) \(String(describing: error))") }
