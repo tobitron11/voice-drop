@@ -80,21 +80,6 @@ import Testing
     }
 }
 
-@Suite struct InboxDestinationArgumentTests {
-    @Test func chiefOfStaffIsNamedToo() {
-        #expect(InboxCommand(executablePath: "/x", text: "--to x", destination: .chiefOfStaff).arguments
-            == ["--to", "bot:Chief of Staff", "--to x"])
-    }
-
-    @Test func otherDestinationsPassTo() {
-        let chat = Destination.chat(sessionId: "sess-aaa", title: "Project Lead · Acme Portal")
-        #expect(InboxCommand(executablePath: "/x", text: "Hallo", destination: chat).arguments
-            == ["--to", "orca_session_id:sess-aaa", "Hallo"])
-        #expect(InboxCommand(executablePath: "/x", text: "-n hi", destination: .bot("Release Helper")).arguments
-            == ["--to", "bot:Release Helper", "-n hi"])
-    }
-}
-
 @Suite struct InputSettingsTests {
     let devices = [AudioInputDevice(uid: "BuiltIn", name: "MacBook Microphone"),
                    AudioInputDevice(uid: "USB-42", name: "Desk Mic")]

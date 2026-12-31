@@ -29,10 +29,6 @@
 "„%@“ gibt es nicht mehr – sende an Chief of Staff" = "“%@” no longer exists – sending to Chief of Staff";
 
 /* Inbox errors */
-"Inbox nicht gefunden" = "Inbox not found";
-"Inbox startet nicht" = "Inbox won’t start";
-"Inbox Fehler (%d)" = "Inbox error (%d)";
-"Inbox antwortet nicht" = "Inbox isn’t responding";
 
 /* Hotkey */
 "Mindestens ⌘, ⌃ oder ⌥ dazunehmen." = "Add at least ⌘, ⌃ or ⌥.";
@@ -167,7 +163,9 @@
 /* Hotkey recording while busy */
 "Erst die laufende Aufnahme beenden, dann ändern" = "Finish the current recording first, then change it";
 
-/* Lines the inbox script prints (translated when shown) */
-"leere Notiz, nichts gespeichert" = "Empty note, nothing saved";
-"kann die Notiz nicht speichern" = "Can’t save the note";
-"gespeichert, Orca läuft nicht; geht beim nächsten Start raus" = "Saved; Orca isn’t running, it goes out on the next start";
+
+/* Sending straight to Orca */
+"Orca antwortet nicht" = "Orca isn’t answering";
+"„%@“ hat keinen Chat" = "“%@” has no chat";
+"Senden fehlgeschlagen" = "Sending failed";
+"%@ – Text in der Zwischenablage" = "%@ – text copied to the clipboard";

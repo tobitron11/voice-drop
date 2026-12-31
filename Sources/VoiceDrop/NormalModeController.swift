@@ -179,7 +179,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     func panelEscape() {
         // The message and its attachment files are on their way; closing now
-        // would delete files the inbox is about to read.
+        // would delete files the agent is about to read.
         guard !sending else { return }
         if MessageBody.needsDiscardConfirm(textView.string) && !escArmed {
             escArmed = true

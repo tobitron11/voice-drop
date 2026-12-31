@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import Combine
 import VoiceDropCore
 
-/// Wires hotkey, recorder, HUD and inbox to the DropMachine and owns the
+/// Wires hotkey, recorder, HUD and sending to Orca to the DropMachine and owns the
 /// popover model.
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
@@ -213,7 +213,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                 switch result {
                 case .success(let label): self?.dispatch(.sendSucceeded(label: label))
                 case .failure(let failure):
-                    self?.dispatch(.sendFailed(failure.message))
+                    // Quick Mode has nowhere to keep the text: the clipboard does, so nothing is lost.
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text.value, forType: .string)
+                    self?.dispatch(.sendFailed(L10n.t("%@ – Text in der Zwischenablage", failure.message)))
                     self?.refreshOrcaStatus()
                 }
             }
@@ -310,27 +313,22 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Bots' Home Chat ids, looked up once and kept while they work.
+    private let homeChats = HomeChatCache()
+
+    /// Straight into the chat with `orca agent send`, the text as it is. One
+    /// log line per send says where it went and how; never the text.
     private func deliver(_ text: DropMachine.InboxText, to destination: Destination, done: @escaping SendDone) {
-        let path = InboxCommand.resolvePath(
-            environment: ProcessInfo.processInfo.environment,
-            defaultsValue: defaults.string(forKey: InboxCommand.defaultsKey),
-            home: NSHomeDirectory())
-        let command = InboxCommand(executablePath: path, text: text.value, destination: destination)
         let label = destination.label
-        InboxRunner.run(command) { result in
+        let started = ProcessInfo.processInfo.systemUptime
+        OrcaSender.send(text.value, to: destination, orcaPath: orcaPath, cache: homeChats) { result in
+            let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    FileLog.record(OrcaSender.logLine(destination: destination, result: result, milliseconds: ms))
                     switch result {
-                    case .success:
-                        done(.success(label))
-                    case .failure(let failure):
-                        switch failure {
-                        case .exit(let code, _): FileLog.error("inbox exited with an error", code: code)
-                        case .notExecutable: FileLog.error("inbox not found or not executable")
-                        case .launchFailed: FileLog.error("inbox could not be launched")
-                        case .timedOut: FileLog.error("inbox timed out")
-                        }
-                        done(.failure(SendFailure(message: failure.hudMessage)))
+                    case .success: done(.success(label))
+                    case .failure(let failure): done(.failure(SendFailure(message: failure.message)))
                     }
                 }
             }
