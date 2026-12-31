@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import VoiceDropCore
 
 /// Wires hotkey, recorder, HUD and inbox to the DropMachine and owns the
@@ -7,6 +8,9 @@ import VoiceDropCore
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var machine = DropMachine()
     private let hotkeys = HotkeyCenter()
+    /// Esc, only while a Quick Mode drop is running: once as it is, once with
+    /// the modifiers of the hotkey (which are still held while you speak).
+    private let escapeKeys = [HotkeyCenter(), HotkeyCenter()]
     private let recorder = Recorder()
     private let hud = HUDPanel()
     private var statusItem: NSStatusItem?
@@ -65,6 +69,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loadHotkey()
         hotkeys.onPressed = { [weak self] in self?.dispatch(.pressed(at: ProcessInfo.processInfo.systemUptime)) }
         hotkeys.onReleased = { [weak self] in self?.dispatch(.released(at: ProcessInfo.processInfo.systemUptime)) }
+        for center in escapeKeys {
+            center.onPressed = { [weak self] in self?.dispatch(.cancelRequested) }
+        }
         hotkeyRegistered = hotkeys.register(hotkey)
 
         recorder.onEvent = { [weak self] event in self?.dispatch(event) }
@@ -118,6 +125,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recorder.cancel()
         normalMode?.shutdownSpeech()
         hotkeys.unregister()
+        escapeKeys.forEach { $0.unregister() }
         // After the cancels above (they are queued first): the Metal backend
         // aborts if models are still alive at exit.
         localEngines.values.forEach { $0.shutdown() }
@@ -129,11 +137,36 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let effects = machine.handle(event)
         hud.render(machine.hud)
         for effect in effects { run(effect) }
+        updateEscapeKeys()
         if launchNoticePending { showLaunchNoticeIfDue() }
         if let text = pendingEnginePill, case .idle = machine.state {
             pendingEnginePill = nil
             // Only if Apple is still standing in for the failed model.
             if case .loadFailed? = currentEngine().problem { dispatch(.failed(text)) }
+        }
+    }
+
+    /// Esc is ours only while a drop can still be cancelled (listening or
+    /// transcribing), so other apps keep their Esc the rest of the time.
+    private func updateEscapeKeys() {
+        let wanted: Bool
+        switch machine.state {
+        case .listening, .transcribing: wanted = true
+        default: wanted = false
+        }
+        guard wanted else {
+            escapeKeys.forEach { $0.suspend() }
+            return
+        }
+        let escape = UInt32(kVK_Escape)
+        escapeKeys[0].register(Hotkey(keyCode: escape, modifiers: 0, keyName: "escape"))
+        // With the hotkey's modifiers, unless the hotkey itself is that combination
+        // (Carbon allows one owner per combination).
+        let withModifiers = Hotkey(keyCode: escape, modifiers: hotkey.modifiers, keyName: "escape")
+        if hotkey.modifiers != 0, withModifiers != hotkey {
+            escapeKeys[1].register(withModifiers)
+        } else {
+            escapeKeys[1].suspend()
         }
     }
 
@@ -162,6 +195,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openNormalMode()
         case .panelHotkey(let down):
             normalMode?.hotkey(down: down)
+        case .confirmHold(let seconds, let since):
+            // Counted from the press, not from now.
+            let remaining = max(0, since + seconds - ProcessInfo.processInfo.systemUptime)
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+                MainActor.assumeIsolated { self?.dispatch(.holdElapsed(since: since)) }
+            }
         }
     }
 
@@ -177,6 +216,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             destinationLabel: { [weak self] in self?.currentResolution().destination.label ?? Destination.chiefOfStaff.label },
             showDestinations: { [weak self] view in self?.popUpDestinations(from: view) },
             language: { [weak self] in self?.recorder.language ?? .default },
+            transparency: { [weak self] in self?.panelTransparency ?? 0 },
             engine: { [weak self] in self?.currentEngine().engine ?? AppleEngine() },
             deviceUID: { [weak self] in self?.recorder.inputDeviceUID },
             send: { [weak self] text, done in
@@ -352,6 +392,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return "\(KeyboardLayout.display(new)) ist schon belegt. \(KeyboardLayout.display(self.hotkey)) bleibt."
             }
             self.hotkey = new
+            self.updateEscapeKeys()  // its modifiers may have changed
             self.hotkeyRegistered = true
             self.hotkeySettingInvalid = false
             self.defaults.set(new.spec, forKey: Keys.hotkey)
@@ -446,6 +487,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Settings window
 
+    private var panelTransparency: Double {
+        PanelAppearance.transparency(stored: defaults.object(forKey: PanelAppearance.defaultsKey))
+    }
+
     @objc private func openSettings(_ sender: NSMenuItem) { showSettings() }
 
     private func showSettings() {
@@ -498,6 +543,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if index == 0 { AppleEngine.requestMicrophoneAccess() } else { AppleEngine.requestSpeechAccess() }
                 case .denied: self.openPrivacyPane(row.pane)
                 }
+            },
+            panelTransparency: { [weak self] in self?.panelTransparency ?? 0 },
+            setPanelTransparency: { [weak self] value in
+                self?.defaults.set(min(max(value, 0), PanelAppearance.maxTransparency), forKey: PanelAppearance.defaultsKey)
             },
             iconShown: { [weak self] in self?.iconShown ?? true },
             setIconShown: { [weak self] shown in

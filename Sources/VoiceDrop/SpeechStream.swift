@@ -25,6 +25,9 @@ final class SpeechStream {
     private var active: SpeechRequest?
     private var requestID = 0
     private var hasText = false
+    /// All text of the current request. A recognizer that starts over after a
+    /// pause must not make the panel replace what was said before the pause.
+    private var accumulator = TranscriptAccumulator()
 
     /// Starts audio and a first request. False (with `onError`) when it can't.
     @discardableResult
@@ -113,9 +116,9 @@ final class SpeechStream {
     private func makeRequest(language: SpeechLanguage, id: Int) -> Result<SpeechRequest, Recorder.Problem> {
         engine().makeRequest(
             language: language,
-            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error in
+            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error, settled in
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.handle(id: id, text: text, isFinal: isFinal, error: error) }
+                    MainActor.assumeIsolated { self?.handle(id: id, text: text, isFinal: isFinal, error: error, settled: settled) }
                 }
             })
     }
@@ -132,20 +135,32 @@ final class SpeechStream {
 
     private func begin(_ request: SpeechRequest, id: Int) {
         hasText = false
+        accumulator.reset()
+        SpeechDebugLog.note("panel request \(id) started")
         active = request
         current.set(request)
         onRequestStarted?(id)
     }
 
-    private func handle(id: Int, text: String?, isFinal: Bool, error: Error?) {
+    private func handle(id: Int, text: String?, isFinal: Bool, error: Error?, settled: Bool) {
         guard id == requestID else { return }
+        var reportedFinal = false
         if let text, !text.isEmpty {
             hasText = true
-            onText?(text, isFinal, id)
+            accumulator.update(text, isFinal: isFinal, settled: settled)
+            SpeechDebugLog.result(source: "panel#\(id)", isFinal: isFinal, settled: settled, incoming: text, accumulated: accumulator.text)
+            onText?(accumulator.text, isFinal, id)
+            reportedFinal = isFinal
         }
         let ended = isFinal || error != nil
         guard ended else { return }
-        if error != nil, text == nil { onText?("", true, id) }  // ends the request for the panel
+        // However the request ended (an empty final, an error), the panel must
+        // hear that it is over, with the text so far, or its insertion point
+        // stays behind and the next request writes in front of it.
+        if !reportedFinal {
+            accumulator.update("", isFinal: true)
+            onText?(accumulator.text, true, id)
+        }
         if let error, isRunning { FileLog.error("panel recognition ended, starting again", error) }
         // The recognizer ended on its own (silence, length limit) while still
         // recording: carry on with a new request after the text so far.

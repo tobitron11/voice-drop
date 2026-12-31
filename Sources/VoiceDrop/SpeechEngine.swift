@@ -17,14 +17,16 @@ protocol SpeechRequest: AnyObject, Sendable {
 /// partial text it has.
 struct SpeechEngineFailure: Error {}
 
-/// A speech recognizer. `onResult(text, isFinal, error)` reports the text so
-/// far, the final text, or an error; it may be called on any thread.
+/// A speech recognizer. `onResult(text, isFinal, error, settled)` reports the
+/// text so far, the final text, or an error; it may be called on any thread.
+/// `settled`: the recognizer is done with this part (Apple times its words
+/// then) and will start over with what is said next.
 protocol SpeechEngine: Sendable {
     /// How long Quick Mode waits for the final text after the key is released.
     var finalResultTimeout: TimeInterval { get }
     func makeRequest(
         language: SpeechLanguage,
-        onResult: @escaping @Sendable (String?, Bool, Error?) -> Void
+        onResult: @escaping @Sendable (String?, Bool, Error?, Bool) -> Void
     ) -> Result<SpeechRequest, Recorder.Problem>
 }
 

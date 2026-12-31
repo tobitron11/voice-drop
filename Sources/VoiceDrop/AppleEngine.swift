@@ -7,7 +7,7 @@ import VoiceDropCore
 final class AppleEngine: SpeechEngine {
     func makeRequest(
         language: SpeechLanguage,
-        onResult: @escaping @Sendable (String?, Bool, Error?) -> Void
+        onResult: @escaping @Sendable (String?, Bool, Error?, Bool) -> Void
     ) -> Result<SpeechRequest, Recorder.Problem> {
         switch AppleEngine.speechAccess {
         case .allowed: break
@@ -77,7 +77,7 @@ private final class AppleRequest: SpeechRequest, @unchecked Sendable {
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private let task: SFSpeechRecognitionTask
 
-    init(recognizer: SFSpeechRecognizer, onResult: @escaping @Sendable (String?, Bool, Error?) -> Void) {
+    init(recognizer: SFSpeechRecognizer, onResult: @escaping @Sendable (String?, Bool, Error?, Bool) -> Void) {
         request.requiresOnDeviceRecognition = true  // never the cloud
         request.shouldReportPartialResults = true  // so a timeout still has text
         request.addsPunctuation = true
@@ -85,11 +85,39 @@ private final class AppleRequest: SpeechRequest, @unchecked Sendable {
         task = recognizer.recognitionTask(
             with: request,
             resultHandler: { result, error in
-                onResult(result?.bestTranscription.formattedString, result?.isFinal ?? false, error)
+                // Words of a part still being heard have no time and no
+                // confidence yet; once Apple is done with a part they get both.
+                let segments = result?.bestTranscription.segments ?? []
+                // (Seen in a speech log: the first word's time is 0 while a part
+                // is still heard and becomes real when Apple is done with it.)
+                let settled = (segments.first?.timestamp ?? 0) > 0
+                    || (!segments.isEmpty && segments.allSatisfy { $0.confidence > 0 })
+                onResult(result?.bestTranscription.formattedString, result?.isFinal ?? false, error, settled)
             })
     }
 
-    func append(_ buffer: AVAudioPCMBuffer) { request.append(buffer) }
-    func endAudio() { request.endAudio() }
-    func cancel() { task.cancel() }
+    /// Audio arriving after the request ended or was cancelled is dropped.
+    private let lock = NSLock()
+    private var closed = false
+
+    // Checking the flag and acting on the request is one step under the lock,
+    // so a buffer can never reach a request that is being ended.
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.withLock {
+            guard !closed else { return }
+            request.append(buffer)
+        }
+    }
+
+    func endAudio() {
+        lock.withLock {
+            closed = true
+            request.endAudio()
+        }
+    }
+
+    func cancel() {
+        lock.withLock { closed = true }
+        task.cancel()
+    }
 }

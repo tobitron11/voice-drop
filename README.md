@@ -13,6 +13,7 @@ One hotkey (default **Control+Option+Space**), two modes:
 Quick Mode:
 
 - While you hold, a small pill appears below the menu bar: `● Hört zu…` with a level meter. It never takes focus from the app you are in.
+- **Esc cancels** while you hold the hotkey and during the short wait after you let go (until the text is sent). The pill says `Abgebrochen`; nothing is sent. Press the hotkey again to start over. Esc belongs to Voice Drop only during that time, with or without the hotkey's modifiers still held; the rest of the time other apps keep it.
 - Let go: Voice Drop waits up to 3 s (12 s with a local speech model, whose first use can take a few seconds) for the final text, then calls the inbox. The pill shows:
   - `✓ An <destination>` for 1.5 s, then fades out
   - `Nichts verstanden` when no text came out
@@ -24,21 +25,21 @@ A tap opens a slim, rounded, translucent panel in the upper third of the screen 
 
 Top to bottom:
 
-1. A destination chip, `→ Chief of Staff`. A click opens the same destination list as the menu; a choice there is the same setting.
-2. Attachment thumbnails, each with an ✕ (only when there are any).
+1. A destination chip, `→ Chief of Staff`, and a small ✕ at the right that closes the panel like Esc. A click on the chip opens the same destination list as the menu; a choice there is the same setting.
+2. Attachment thumbnails, each with an ✕ to remove it (only when there are any). A click on a thumbnail opens a larger view (images and PDF); close it with its ✕, Esc or a click on the image.
 3. A text field that starts at one line and grows to about six.
 4. Mic button with a live waveform, a lock toggle, `+` for a file, and the send button.
 
 Speaking:
 
-- Push-to-talk by default: hold the mic button, or hold the hotkey while the panel is open. Let go and the text settles.
-- The lock toggle (next to the mic) switches to locked: it records all the time, until you unlock, send or close. A click on the mic then pauses and resumes. The lock icon and the moving waveform show that it is recording. The choice is remembered (`micLocked`); with the lock on, recording starts as soon as the panel opens.
+- Recording starts as soon as the panel opens, no click needed. It keeps recording until you send or close. A click on the mic pauses and resumes; the moving waveform shows that it is recording.
+- The lock toggle (next to the mic) switches to push-to-talk instead: nothing records until you hold the mic button or hold the hotkey while the panel is open, and let go to stop. The choice is remembered (`micPushToTalk`; absent means recording on open. An old `micLocked` value from earlier versions is ignored).
 - Text streams into the field as you speak, in the language and from the microphone chosen in the menu, on-device only. You can type and edit at any time; new speech goes on at the cursor.
 
 Keys:
 
 - Enter sends. Shift+Enter (or Option+Enter) is a new line.
-- Esc throws the panel away. With more than 200 characters it asks first: press Esc a second time.
+- Esc or the ✕ throws the panel away. With more than 200 characters it asks first: press Esc (or ✕) a second time.
 - ⌘V pastes an image from the clipboard. Text on the clipboard pastes as text.
 
 Attachments: paste (⌘V), drag and drop of image files or images, or `+` for a file picker. png, jpg, heic, gif and pdf are allowed. On send, each one is written to `~/.fde-workspace/attachments/<YYYYMMDD-HHMMSS>-<n>.<ext>` (file mode 600, folder 700). The message is the text, a blank line, `Anhänge:`, then one absolute path per line:
@@ -144,7 +145,7 @@ tccutil reset SpeechRecognition local.voicedrop
 
 ## Settings
 
-All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; the panel writes `micLocked` and `panelOrigin`. You can also set them by hand.
+All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; the panel writes `micPushToTalk` and `panelOrigin`; the settings window writes `panelTransparency` (0 to 0.7, the **Transparenz** slider: how see-through the panel's background is; text stays sharp; applies the next time the panel opens). You can also set them by hand.
 
 Hotkey (default `ctrl+opt+space`). The easy way is the menu item **Hotkey: … – Ändern…**. It opens a small window that records the next key combination you press in that window (a local key monitor, so no extra permission). It needs ⌘, ⌃ or ⌥, and refuses well-known system shortcuts such as ⌘Q, ⌘W, ⌘Tab and ⌘Space. **Übernehmen** saves it and switches at once. If another app already owns the combination, the old hotkey stays and the window says so. While the window is open, the old hotkey is paused, so you can record it again. Escape cancels.
 

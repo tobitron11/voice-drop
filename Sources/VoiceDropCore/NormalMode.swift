@@ -141,10 +141,21 @@ public struct PanelMic: Equatable, Sendable {
     public private(set) var holds: Set<Hold> = []
     public private(set) var closed = false
 
-    /// `micLocked` in defaults.
-    public static let defaultsKey = "micLocked"
+    /// `micPushToTalk` in defaults: true when the lock was turned off. A new
+    /// key on purpose: the old `micLocked = 0` that earlier versions stored
+    /// when the lock was unlocked must not keep the panel from recording.
+    public static let defaultsKey = "micPushToTalk"
 
     public init(locked: Bool) { self.locked = locked }
+
+    /// Whether a fresh panel records at once. It does, unless push-to-talk
+    /// was chosen explicitly (the lock toggle, stored as `micPushToTalk`):
+    /// nothing stored, or a value that is not a Bool, means it records on
+    /// open and a click on the mic pauses.
+    public static func initialLocked(pushToTalk stored: Any?) -> Bool {
+        guard let number = stored as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return true }
+        return !number.boolValue
+    }
 
     public var isRecording: Bool {
         guard !closed else { return false }

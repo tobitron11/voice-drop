@@ -25,7 +25,14 @@ final class Recorder {
     private var audioEngine = AVAudioEngine()
     private var request: SpeechRequest?
     private var latestText: String?
+    /// Everything said in this recording; a recognizer that starts over after
+    /// a pause must not make `latestText` forget what came before.
+    private var accumulator = TranscriptAccumulator()
     private var finishing = false
+    /// Text from a recognizer that ended while the key was still held; sent on release.
+    private var earlyText: String?
+    /// The recognizer ended while the key was held (with or without text).
+    private var endedEarly = false
     /// How long `finish()` waits for the final text; set by the engine in use.
     private var finalTimeout = SendPolicy.finalResultTimeout
     private var tapInstalled = false
@@ -58,7 +65,10 @@ final class Recorder {
     func start() {
         session += 1
         finishing = false
+        earlyText = nil
+        endedEarly = false
         latestText = nil
+        accumulator.reset()
 
         let current = session
         let request: SpeechRequest
@@ -66,11 +76,11 @@ final class Recorder {
         finalTimeout = chosenEngine.finalResultTimeout
         switch chosenEngine.makeRequest(
             language: language,
-            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error in
+            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error, settled in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self, self.session == current else { return }
-                        self.handleResult(text: text, isFinal: isFinal, error: error)
+                        self.handleResult(text: text, isFinal: isFinal, error: error, settled: settled)
                     }
                 }
             })
@@ -109,7 +119,19 @@ final class Recorder {
 
     /// Stop the audio and wait up to `SendPolicy.finalResultTimeout` for the final text.
     func finish() {
-        guard request != nil else { return }
+        guard request != nil else {
+            // The recognizer already ended on its own while the key was held
+            // (a final result mid-recording). Hand over what it had, so the
+            // drop does not wait for a result that will never come.
+            if endedEarly {
+                let early = earlyText
+                earlyText = nil
+                endedEarly = false
+                stopAudio()
+                onEvent?(.transcript(early))
+            }
+            return
+        }
         finishing = true
         stopAudio()
         request?.endAudio()
@@ -125,22 +147,29 @@ final class Recorder {
     func cancel() {
         session += 1
         finishing = false
+        earlyText = nil
+        endedEarly = false
         stopAudio()
         request?.cancel()
         request = nil
         latestText = nil
+        accumulator.reset()
     }
 
     // MARK: Private
 
-    private func handleResult(text: String?, isFinal: Bool, error: Error?) {
+    private func handleResult(text: String?, isFinal: Bool, error: Error?, settled: Bool) {
         if error is SpeechEngineFailure {
             FileLog.error("speech engine failed", error)
             cancel()
             onEvent?(.failed("Erkennung fehlgeschlagen"))
             return
         }
-        if let text { latestText = text }
+        if let text, !text.isEmpty {
+            accumulator.update(text, isFinal: isFinal, settled: settled)
+            latestText = accumulator.text
+            SpeechDebugLog.result(source: "quick", isFinal: isFinal, settled: settled, incoming: text, accumulated: accumulator.text)
+        }
         if isFinal {
             deliver()
         } else if let error {
@@ -157,11 +186,20 @@ final class Recorder {
 
     private func deliver() {
         let text = latestText
+        let early = !finishing
         session += 1
         finishing = false
         request?.cancel()
         request = nil
         latestText = nil
+        accumulator.reset()
+        if early {
+            // Still recording: the state machine would ignore a transcript now.
+            // Keep it for `finish()`.
+            earlyText = text
+            endedEarly = true
+            return
+        }
         onEvent?(.transcript(text))
     }
 
@@ -208,8 +246,8 @@ final class Recorder {
     }
 
     nonisolated static func makeResultHandler(
-        _ forward: @escaping @Sendable (String?, Bool, Error?) -> Void
-    ) -> @Sendable (String?, Bool, Error?) -> Void {
+        _ forward: @escaping @Sendable (String?, Bool, Error?, Bool) -> Void
+    ) -> @Sendable (String?, Bool, Error?, Bool) -> Void {
         forward
     }
 

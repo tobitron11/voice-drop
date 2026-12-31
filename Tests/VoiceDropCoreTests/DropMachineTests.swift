@@ -10,8 +10,10 @@ import Testing
 
     @Test func happyPath() {
         var m = DropMachine()
-        #expect(m.handle(.pressed(at: 10)) == [.startRecording])
-        #expect(m.hud?.text == "● Hört zu…")
+        #expect(m.handle(.pressed(at: 10)) == [.confirmHold(after: 0.3, since: 10), .startRecording])
+        #expect(m.hud == nil)  // not yet: it may still turn out to be a tap
+        m.handle(.holdElapsed(since: 10))
+        #expect(m.hud?.text.hasPrefix("● Hört zu…") == true)
         #expect(m.hud?.showsLevel == true)
 
         #expect(m.handle(.released(at: 12)) == [.finishRecording])
@@ -68,7 +70,7 @@ import Testing
         #expect(m.handle(.normalModeClosed(sentTo: nil)) == [])
         #expect(m.state == .idle)
         // Next press is Quick Mode again.
-        #expect(m.handle(.pressed(at: 9)) == [.startRecording])
+        #expect(m.handle(.pressed(at: 9)) == [.confirmHold(after: 0.3, since: 9), .startRecording])
     }
 
     @Test func tapStillOpensNormalModeWhenRecordingFailedAtOnce() {
@@ -140,7 +142,7 @@ import Testing
         m.handle(.released(at: 1))
         m.handle(.transcript("x"))
         m.handle(.sendSucceeded(label: "Chief of Staff"))  // token 1
-        #expect(m.handle(.pressed(at: 1.5)) == [.startRecording])
+        #expect(m.handle(.pressed(at: 1.5)) == [.confirmHold(after: 0.3, since: 1.5), .startRecording])
         m.handle(.released(at: 3))
         m.handle(.transcript(""))  // token 2
         // The first timer fires late: the second feedback stays visible.
@@ -161,5 +163,136 @@ import Testing
         #expect("\(t)" == "<6 chars>")
         #expect(String(reflecting: t) == "<6 chars>")
         #expect(!"\(DropMachine.Effect.send(t))".contains("geheim"))
+    }
+
+    // MARK: The listening pill waits until the press is known to be a hold
+
+    @Test func aTapNeverShowsTheListeningPill() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 5))
+        #expect(m.hud == nil)
+        m.handle(.released(at: 5.12))
+        #expect(m.state == .normalMode)
+        #expect(m.hud == nil)
+        // The timer was started for the press; it fires after the tap and must do nothing.
+        #expect(m.handle(.holdElapsed(since: 5)) == [])
+        #expect(m.hud == nil)
+    }
+
+    @Test func aHoldShowsThePillOnceTheThresholdPassed() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 7))
+        #expect(m.hud == nil)
+        #expect(m.handle(.holdElapsed(since: 7)) == [])
+        #expect(m.hud?.style == .listening)
+        #expect(m.handle(.released(at: 9)) == [.finishRecording])
+        #expect(m.hud?.text.hasPrefix("… Verarbeite") == true)
+    }
+
+    @Test func aTimerFromAnEarlierPressIsIgnored() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.released(at: 1.1))              // a tap, panel opens
+        m.handle(.normalModeClosed(sentTo: nil))  // and closes
+        m.handle(.pressed(at: 3))
+        m.handle(.holdElapsed(since: 1))          // the first press's timer
+        #expect(m.hud == nil)
+        m.handle(.holdElapsed(since: 3))
+        #expect(m.hud?.style == .listening)
+    }
+
+    @Test func aFailureWhileListeningStillShowsTheError() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 2))
+        m.handle(.failed("Mikrofon erst erlauben"))
+        #expect(m.hud?.text == "✗ Mikrofon erst erlauben")
+    }
+
+    @Test func theNextPressStartsHidden() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        m.handle(.released(at: 2))
+        m.handle(.transcript("Test"))
+        m.handle(.sendSucceeded(label: "X"))
+        m.handle(.feedbackExpired(token: 1))
+        m.handle(.pressed(at: 10))
+        #expect(m.hud == nil)
+    }
+
+    // MARK: Cancelling a Quick Mode drop
+
+    @Test func cancelWhileListeningThrowsTheRecordingAway() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
+        #expect(m.state == .done(.cancelled))
+        #expect(m.hud?.text == "Abgebrochen")
+        // Letting go of the hotkey afterwards does not send anything.
+        #expect(m.handle(.released(at: 3)) == [])
+        #expect(m.handle(.transcript("zu spät")) == [])
+        #expect(m.handle(.feedbackExpired(token: 1)) == [])
+        #expect(m.state == .idle)
+    }
+
+    @Test func cancelWhileTranscribingDropsTheLateText() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        m.handle(.released(at: 3))
+        #expect(m.state == .transcribing(holdSeconds: 2))
+        #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
+        #expect(m.handle(.transcript("Das wäre gesendet worden")) == [])
+        #expect(m.state == .done(.cancelled))
+    }
+
+    @Test func cancelBeforeTheHoldIsConfirmedWorksToo() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
+        // The tap's timer must not revive anything.
+        #expect(m.handle(.holdElapsed(since: 1)) == [])
+        #expect(m.hud?.text == "Abgebrochen")
+    }
+
+    @Test func cancelDoesNothingWhenThereIsNothingToCancel() {
+        var idle = DropMachine()
+        #expect(idle.handle(.cancelRequested) == [])
+        #expect(idle.state == .idle)
+
+        var sending = DropMachine()
+        sending.handle(.pressed(at: 1))
+        sending.handle(.released(at: 3))
+        sending.handle(.transcript("Text"))
+        #expect(sending.state == .sending)
+        #expect(sending.handle(.cancelRequested) == [])  // already on its way
+        #expect(sending.state == .sending)
+
+        var panel = DropMachine()
+        panel.handle(.pressed(at: 1))
+        panel.handle(.released(at: 1.1))
+        #expect(panel.state == .normalMode)
+        #expect(panel.handle(.cancelRequested) == [])
+    }
+
+    @Test func pressingAgainAfterACancelStartsFresh() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        m.handle(.cancelRequested)
+        m.handle(.released(at: 2))
+        #expect(m.handle(.pressed(at: 4)) == [.confirmHold(after: 0.3, since: 4), .startRecording])
+        #expect(m.state == .listening(since: 4))
+        #expect(m.hud == nil)
+    }
+
+    @Test func thePillSaysHowToCancel() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        #expect(m.hud?.text.contains("Esc") == true)
+        m.handle(.released(at: 3))
+        #expect(m.hud?.text.contains("Esc") == true)
     }
 }

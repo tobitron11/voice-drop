@@ -36,7 +36,7 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
 
     func makeRequest(
         language: SpeechLanguage,
-        onResult: @escaping @Sendable (String?, Bool, Error?) -> Void
+        onResult: @escaping @Sendable (String?, Bool, Error?, Bool) -> Void
     ) -> Result<SpeechRequest, Recorder.Problem> {
         guard AppleEngine.microphoneAccess == .allowed else {
             if AppleEngine.microphoneAccess == .notAsked {
@@ -170,7 +170,7 @@ private final class ModelHolder: @unchecked Sendable {
 private final class LocalRequest: SpeechRequest, @unchecked Sendable {
     private let holder: ModelHolder
     private let language: SpeechLanguage
-    private let onResult: @Sendable (String?, Bool, Error?) -> Void
+    private let onResult: @Sendable (String?, Bool, Error?, Bool) -> Void
     private let onProblem: @Sendable (String) -> Void
 
     /// Set from any thread; checked on the audio thread and on the queue.
@@ -200,7 +200,7 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
 
     init(
         holder: ModelHolder, language: SpeechLanguage,
-        onResult: @escaping @Sendable (String?, Bool, Error?) -> Void,
+        onResult: @escaping @Sendable (String?, Bool, Error?, Bool) -> Void,
         onProblem: @escaping @Sendable (String) -> Void
     ) {
         self.holder = holder
@@ -308,7 +308,7 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
         }
         finished = true
         let text = phrases.isEmpty ? nil : phrases.joined(separator: " ")
-        if !isCancelled { onResult(text, true, nil) }
+        if !isCancelled { onResult(text, true, nil, false) }
         vad = nil
         pcm = []
         holder.requestFinished()
@@ -329,7 +329,7 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
                 .text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, !isCancelled else { continue }
             phrases.append(text)
-            onResult(phrases.joined(separator: " "), false, nil)
+            onResult(phrases.joined(separator: " "), false, nil, false)
         }
     }
 
@@ -356,6 +356,6 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
         // An error, not a final result: Quick Mode reports a failed drop (and
         // never sends its partial text), and the panel starts its next
         // request, which by then goes to Apple.
-        onResult(nil, false, SpeechEngineFailure())
+        onResult(nil, false, SpeechEngineFailure(), false)
     }
 }
