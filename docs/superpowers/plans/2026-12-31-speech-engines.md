@@ -4,15 +4,15 @@
 
 **Goal:** Let Voice Drop recognize speech with a local model that Orca has installed (or follow Orca's own choice), next to Apple's recognizer, in both Quick Mode and the Normal Mode panel.
 
-**Architecture:** `Recorder` (Quick Mode) and `SpeechStream` (Normal Mode) stop talking to `SFSpeechRecognizer` directly. Both ask a `SpeechEngine` for a `SpeechRequest` (append audio, end audio, cancel, results by callback), which is exactly the shape of the SFSpeech calls they make today. `AppleEngine` wraps the current code; `LocalModelEngine` runs transcribe.cpp (bundled, pinned) on a model file from Orca's `speech-models/` folder. Discovery, Orca's setting and the choice logic are pure code in `VoiceDropCore`.
+**Architecture:** `Recorder` (Quick Mode) and `SpeechStream` (Normal Mode) stop talking to `SFSpeechRecognizer` directly. Both ask a `SpeechEngine` for a `SpeechRequest` (append audio, end audio, cancel, results by callback), which is exactly the shape of the SFSpeech calls they make today. `AppleEngine` wraps the current code; `LocalModelEngine` runs transcribe.cpp (bundled, pinned, through its official Swift binding) on a model file from Orca's `speech-models/` folder in **phrase mode**: Silero VAD cuts the audio at pauses and each phrase is decoded offline (Parakeet TDT v3 has no streaming, see the spike note). Discovery, Orca's setting and the choice logic are pure code in `VoiceDropCore`.
 
-**Tech Stack:** Swift 6 / SwiftPM, AppKit, AVFoundation, SQLite3 (system), transcribe.cpp 0.6.0 (C ABI, MIT, Metal), Swift Testing. Build `make app`, test `swift test`.
+**Tech Stack:** Swift 6 / SwiftPM, AppKit, AVFoundation, SQLite3 (system), transcribe.cpp 0.6.0 (MIT, Metal; official Swift binding vendored), Swift Testing. Build `make app`, test `swift test`.
 
 **Spec:** `docs/superpowers/specs/2026-12-31-speech-engines-design.md` (everything outside "Step 1"). Step 1 (settings window) is done on branch `settings-window`; this plan builds on it.
 
 ## Parallelism
 
-Task 1 first, alone, and it ends at a gate. After the gate, Tasks 2, 3, 4 and 5 touch disjoint files and can run in parallel (separate worktrees). Task 6 needs 1, 4 and 5. Task 7 needs all.
+Task 1 is done (spike, gate passed: phrase mode, see `docs/superpowers/notes/2026-12-31-transcribe-spike.md`). Tasks 2, 3, 4, 5 and 6 touch disjoint files and run in parallel (separate worktrees). Task 7 needs 2, 4, 5 and 6. Task 8 needs all.
 
 ## Global Constraints
 
@@ -23,6 +23,9 @@ Task 1 first, alone, and it ends at a gate. After the gate, Tasks 2, 3, 4 and 5 
 - Defaults key `speechEngine`: `apple` (default), `orca`, or `model:<folder name>`. Anything else reads as `apple`. A stored value that no longer resolves is kept, not rewritten.
 - Library: transcribe.cpp 0.6.0, Metal lane, arm64 only; files `libtranscribe.dylib`, `libggml.dylib`, `libggml-base.dylib`, `libggml-cpu.dylib`, `libggml-metal.dylib`, plus licenses `LICENSE`, `LICENSE.ggml`, `LICENSE.miniz`, `LICENSE.silero_vad`, committed under `Vendor/transcribe-cpp/`. The app bundle carries them in `Contents/Frameworks/`; `make app` signs them and `codesign --verify --strict` must pass. `make app` never reads from Orca.app.
 - Audio to the library: 16 kHz mono Float32.
+- Phrase mode (spike result): Silero VAD (`silero-vad-*` folder next to the model in Orca's `speech-models/`) scores 512-sample frames; speech starts at p >= 0.5, a phrase ends after 0.6 s below p 0.35 with at least 0.25 s of speech, 0.4 s preroll, a phrase is cut at 28 s. Each phrase is decoded offline with `Session.run`; the request's text so far is all finished phrases joined by one space. Without the VAD model the local engine counts as unavailable (Apple is used, with a notice).
+- transcribe.cpp allows one compute at a time per model: all `run`, VAD and stream calls go through one serial queue.
+- Use the official Swift binding, vendored under `Vendor/transcribe-cpp/swift/` (copied from `Spikes/transcribe/Sources/TranscribeCpp`, MIT, with its LICENSE) as a SwiftPM target `TranscribeCpp` over the `CTranscribe` module in `Vendor/transcribe-cpp/include/`. Only the `VoiceDrop` target depends on it.
 - The model loads on first use, stays loaded, unloads after 15 minutes without a request. While it loads, audio is buffered and recognized afterwards.
 - Load failure or a missing model: the drop continues with Apple from then on; a pill says so once per launch (German, short: `Modell nicht geladen – Apple`).
 - The Speech Recognition permission is requested only when Apple is the engine in use; the microphone permission is unchanged.
@@ -34,13 +37,14 @@ Task 1 first, alone, and it ends at a gate. After the gate, Tasks 2, 3, 4 and 5 
 
 - A hostile or broken `.gguf` (truncated, giant string length, absurd entry count, not GGUF at all) gives nil, never a crash or a huge allocation (Task 2 tests).
 - Orca's database missing, unreadable, no `settings` row, no `voice` key, `sttModel` not a string: nil, original untouched, temp copy removed (Task 3 tests).
+- Phrase cutting at its edges: a phrase starting right after another ends, a burst shorter than 0.25 s, a pause of exactly 0.5 s inside a sentence, a phrase over 28 s, and the same probabilities fed in different chunk sizes give the same phrases (Task 6 tests; the spike lost the phrase "Das Meer." in the live run).
 - A stored engine whose model was deleted: Apple is used, the stored value stays, a notice is shown (Task 3 tests).
 - Microphone formats other than 16 kHz mono (44.1/48 kHz stereo, AirPods at 16 kHz mono), zero-length buffers, and `append` after `cancel` or after `endAudio` do not crash and produce correct audio (Task 4 tests, Task 6 manual).
 - Model file removed or corrupt at load time, engine switched while recording, and the idle-unload timer firing during an active request: the drop fails cleanly or falls back, nothing hangs (Task 6, Task 7 manual).
 
 ---
 
-### Task 1: Vendor the library and run the spike (gate)
+### Task 1: Vendor the library and run the spike (gate) — DONE
 
 Why: the spec's biggest unknown is whether transcribe.cpp streams Parakeet German well enough through the C API. The library exports `transcribe_stream_begin/feed/finalize/get_text`, `transcribe_parakeet_stream_ext_init` and `transcribe_parakeet_buffered_stream_ext_init`, so streaming exists; quality and latency are unmeasured.
 
@@ -94,11 +98,12 @@ Stop. Report the note's go / no-go and numbers to the user. Do not start Tasks 5
   - `public struct GGUFInfo: Equatable, Sendable { public let architecture: String; public let name: String?; public let variant: String? }`
   - `public enum GGUFHeader { public static func read(_ url: URL) -> GGUFInfo? }`: reads at most the first 8 MiB, little-endian GGUF (magic `GGUF`, version, tensor count, key-value count, then entries: key string, value type, value; types 0 to 12 as in the GGUF spec; strings and arrays are skipped by length); returns nil for anything malformed, truncated, or without `general.architecture`.
   - `public struct InstalledModel: Equatable, Sendable { public let folderName: String; public let displayName: String; public let fileURL: URL; public let variant: String? }` (`displayName` = `general.name`, else the folder name)
+  - `public static func ModelDiscovery.vadModel(in folder: URL) -> URL?`: the `.gguf` of the first subfolder (sorted by name) whose architecture is `silero_vad`; nil when there is none.
   - `public enum ModelDiscovery { public static func installed(in folder: URL) -> [InstalledModel] }`: one entry per subfolder with a readable `.gguf` whose architecture is not `silero_vad`; sorted by `displayName` with `localizedStandardCompare`; a missing folder gives `[]`.
 
 - [ ] **Step 1: Write the failing tests**
 
-Build fixture GGUF files in the test (a small `makeGGUF(entries:)` helper that writes the header bytes), in a temp directory. Tests: `readsArchitectureNameVariant`, `skipsArraysAndOtherTypesBeforeKeys` (an array of strings and a u64 entry before `general.architecture`), `truncatedFileIsNil`, `notGGUFIsNil`, `hugeStringLengthIsNilWithoutAllocating` (declared length 2^62), `absurdEntryCountIsNil`, `missingArchitectureIsNil`, `discoversSpeechModelsAndSkipsVAD` (folders: parakeet, silero_vad, empty, broken), `missingFolderIsEmpty`, `sortedByDisplayName`, `displayNameFallsBackToFolder`.
+Build fixture GGUF files in the test (a small `makeGGUF(entries:)` helper that writes the header bytes), in a temp directory. Tests: `readsArchitectureNameVariant`, `skipsArraysAndOtherTypesBeforeKeys` (an array of strings and a u64 entry before `general.architecture`), `truncatedFileIsNil`, `notGGUFIsNil`, `hugeStringLengthIsNilWithoutAllocating` (declared length 2^62), `absurdEntryCountIsNil`, `missingArchitectureIsNil`, `discoversSpeechModelsAndSkipsVAD` (folders: parakeet, silero_vad, empty, broken), `missingFolderIsEmpty`, `sortedByDisplayName`, `displayNameFallsBackToFolder`, `findsVADModel`, `noVADModelIsNil`.
 
 - [ ] **Step 2: Run, see them fail**
 
@@ -233,52 +238,89 @@ git commit -m "Speech engine interface; Apple recognizer behind it"
 
 ---
 
-### Task 6: Local model engine and bundling
+### Task 6: Phrase cutter
 
 **Files:**
-- Create: `Sources/VoiceDrop/LocalModelEngine.swift`, plus the C module glue the spike settled on (module map or `dlopen` wrapper) under `Sources/` or `Vendor/`
-- Modify: `Package.swift`, `Makefile`, `Resources/Info.plist` (only if the spike requires it)
+- Create: `Sources/VoiceDropCore/PhraseCutter.swift`
+- Test: `Tests/VoiceDropCoreTests/PhraseCutterTests.swift`
 
 **Interfaces:**
-- Consumes: `SpeechEngine`, `SpeechRequest` (Task 5), `PCMResampler` (Task 4), `InstalledModel` (Task 2), the findings note (Task 1).
 - Produces:
-  - `final class LocalModelEngine: SpeechEngine { init(model: InstalledModel, unloadAfter: TimeInterval = 15 * 60) }`
-  - `LocalModelEngine.onProblem: (@Sendable (String) -> Void)?`: called once per failure with a short German text (load failure, model file gone).
-  - No public language API: the language hint is applied inside `makeRequest` from the loaded model's capabilities (hint when `language` is listed, else automatic detection).
+  - `public struct PhraseCutter { public struct Config { public var startThreshold = 0.5; public var endThreshold = 0.35; public var pauseSeconds = 0.6; public var minSpeechSeconds = 0.25; public var prerollSeconds = 0.4; public var maxPhraseSeconds = 28.0; public var frameSamples = 512; public var sampleRate = 16000 }; public init(config: Config = .init()) }`
+  - `public struct Phrase: Equatable, Sendable { public let startSample: Int; public let endSample: Int }`
+  - `public mutating func push(probabilities: [Float]) -> [Phrase]`: one probability per 512-sample frame, in order; returns the phrases that ended with these frames.
+  - `public mutating func flush(totalSamples: Int) -> [Phrase]`: ends the open phrase (if it has enough speech) at `totalSamples`, and resets.
+  - A phrase's start is its first speech frame minus the preroll, but never before the previous phrase's end; its end is the sample after the frame where the pause was detected. A phrase reaching `maxPhraseSeconds` is cut there and the next one starts in the same frame.
 
-- [ ] **Step 1: Bundle the library**
+- [ ] **Step 1: Write the failing tests**
 
-`make app` copies `Vendor/transcribe-cpp/lib/*.dylib` into `Contents/Frameworks/`, adds the rpath `@executable_path/../Frameworks` to the executable (`install_name_tool -add_rpath`), signs each dylib and then the bundle (`codesign --force --sign -`), and keeps `codesign --verify --strict` passing. Licenses go to `Contents/Resources/Licenses/`. `Package.swift` links or loads the library as the spike decided; `VoiceDropCore` stays free of it so `swift test` needs no dylibs. `swift build` for development must still work (give the debug binary an rpath to `Vendor/transcribe-cpp/lib`).
+Helper: `probs(speech: Double, silence: Double)` builds frame probabilities (0.9 / 0.05) from seconds. Tests: `onePhrase`, `twoPhrasesAcrossALongPause` (0.7 s), `shortPauseDoesNotSplit` (0.5 s), `pauseBetweenThresholdsDoesNotEnd` (p = 0.4 for 2 s inside speech), `shortBurstIsDropped` (0.2 s), `prerollStartsEarlier` and `prerollNeverOverlapsThePreviousPhrase`, `phraseRightAfterAnotherIsKept` (the spike's lost case: a 1.2 s phrase starting 0.7 s after the previous one ended), `longPhraseIsCutAt28Seconds` (40 s of speech gives two phrases, no samples lost or doubled), `chunkSizeDoesNotMatter` (the same probabilities in chunks of 1, 3, 7 and all at once give identical phrases), `flushEndsAnOpenPhrase`, `flushDropsAShortOpenBurst`, `flushResetsState`, `emptyPushIsEmpty`.
 
-- [ ] **Step 2: Implement `LocalModelEngine`**
+- [ ] **Step 2: Run, see them fail**
 
-One shared model holder (serial queue) loads the `.gguf` on the first request, unloads after `unloadAfter` of no requests (never while a request is active), and reports a missing or unloadable file through `onProblem`. Each `makeRequest` opens a stream with the policy the findings note chose. `append` copies the buffer's Float samples, converts with `PCMResampler(sourceRate:channels:)` created from the first buffer's format, and hands them to the model queue; nothing blocks the audio thread. Text after each feed is committed + tentative text, delivered as `onResult(text, false, nil)`; `endAudio` finalizes and delivers `onResult(text, true, nil)` exactly once; `cancel` discards without a result; `append` after `endAudio` or `cancel` is ignored. While the model is still loading, audio is queued and fed after the load; if the load fails, queued audio is dropped, `onProblem` is called once, and the request ends with `onResult(nil, true, error)`.
+Run: `swift test --filter PhraseCutterTests`
+Expected: build error.
 
-- [ ] **Step 3: Verify by hand**
+- [ ] **Step 3: Implement `PhraseCutter`**
 
-With `swift build` then `make app`: run the app, set `defaults write local.voicedrop speechEngine -string model:parakeet-tdt-0.6b-v3-int8`, and check:
-  - hold-to-talk sends German text; the first use shows a delay, the second does not;
-  - the Normal Mode panel streams text while speaking, keeps it across a pause, and an edit mid-recording starts a fresh request at the cursor;
-  - rename the model folder while the app runs: the next drop still works or falls back, nothing hangs;
-  - a 48 kHz or Bluetooth microphone (switch input in Settings) still recognizes.
-Record memory use from Activity Monitor with the model loaded and after the idle unload (shorten `unloadAfter` temporarily to check it).
+- [ ] **Step 4: Run, see them pass; commit**
 
-- [ ] **Step 4: Commit**
+Run: `swift test`
+Expected: all pass.
 
 ```bash
-git add Package.swift Makefile Sources Resources
-git commit -m "Local model engine on transcribe.cpp, bundled and signed"
+git add Sources/VoiceDropCore/PhraseCutter.swift Tests/VoiceDropCoreTests/PhraseCutterTests.swift
+git commit -m "Core: cut audio into phrases from VAD probabilities"
 ```
 
 ---
 
-### Task 7: Choice in the app, settings row, notices, README
+### Task 7: Local model engine and bundling
+
+**Files:**
+- Create: `Sources/VoiceDrop/LocalModelEngine.swift`, `Vendor/transcribe-cpp/swift/*.swift` (+ `LICENSE`)
+- Modify: `Package.swift`, `Makefile`, `Resources/Info.plist` (only if needed)
+
+**Interfaces:**
+- Consumes: `SpeechEngine`, `SpeechRequest` (Task 5), `PCMResampler` (Task 4), `PhraseCutter` (Task 6), `InstalledModel`, `ModelDiscovery.vadModel(in:)` (Task 2), the spike note.
+- Produces:
+  - `final class LocalModelEngine: SpeechEngine { init(model: InstalledModel, vadModel: URL, unloadAfter: TimeInterval = 15 * 60) }`
+  - `LocalModelEngine.onProblem: (@Sendable (String) -> Void)?`: called once per failure with a short German text (load failure, model file gone).
+  - No public language API: the language hint is applied per phrase from the loaded model's capabilities (hint when the menu language is listed, else automatic).
+
+- [ ] **Step 1: Vendor the binding and bundle the library**
+
+Copy the binding sources from `Spikes/transcribe/Sources/TranscribeCpp/` to `Vendor/transcribe-cpp/swift/` and add a SwiftPM target `TranscribeCpp` for them (Swift 5 language mode for that target is fine; `-I Vendor/transcribe-cpp/include` for the `CTranscribe` module; link `Vendor/transcribe-cpp/lib` with an rpath for development; system `c++`, `z`, Accelerate, Metal). `VoiceDrop` depends on it, `VoiceDropCore` does not, so `swift test` needs no dylibs. `make app` copies `Vendor/transcribe-cpp/lib/*.dylib` into `Contents/Frameworks/`, adds the rpath `@executable_path/../Frameworks` to the executable (`install_name_tool -add_rpath`), signs each dylib and then the bundle (`codesign --force --sign -`), and keeps `codesign --verify --strict` passing. Licenses go to `Contents/Resources/Licenses/`. `swift build` must still work for development.
+
+- [ ] **Step 2: Implement `LocalModelEngine`**
+
+One shared holder (serial queue) loads the model and the VAD model on the first request, unloads both after `unloadAfter` without a request (never while one is active), and reports a missing or unloadable file once through `onProblem`. Per request: a VAD session, a `PCMResampler(sourceRate:channels:)` made from the first buffer's format, a sample buffer and a `PhraseCutter`. `append` copies the buffer's Float samples and hands them to the queue (nothing blocks the audio thread); on the queue, resample, append to the sample buffer, feed whole 512-sample frames to the VAD, push the probabilities to the cutter, and decode each returned phrase with `Session.run` (language hint as in the interface). After each phrase call `onResult(textSoFar, false, nil)`; empty phrase text is skipped. `endAudio` flushes the VAD and the cutter, decodes the last phrase, then calls `onResult(textSoFar, true, nil)` exactly once. `cancel` discards without a result. `append` after `endAudio` or `cancel` is ignored; both are idempotent. Audio arriving during the first load is queued; if the load fails, queued audio is dropped, `onProblem` fires once, and the request ends with `onResult(nil, true, error)`. Drop samples before the oldest open phrase's start once a phrase is decoded so memory stays bounded.
+
+- [ ] **Step 3: Verify by hand**
+
+With `swift build` then `make app`: run the app, set `defaults write local.voicedrop speechEngine -string model:parakeet-tdt-0.6b-v3-int8` (the choice UI comes in Task 8; for now `currentEngine` can be a temporary line in `AppController`), and check:
+  - hold-to-talk sends German text, in under a second after release; the first use after launch shows no long hang;
+  - the Normal Mode panel shows each phrase after a pause, keeps earlier phrases, and an edit mid-recording starts a fresh request at the cursor;
+  - rename the model folder while the app runs: the next drop falls back or fails cleanly, nothing hangs;
+  - a 48 kHz or Bluetooth microphone still recognizes;
+  - memory in Activity Monitor with the model loaded and after the idle unload (shorten `unloadAfter` temporarily).
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add Package.swift Makefile Sources Vendor Resources
+git commit -m "Local model engine: VAD phrases and offline Parakeet, bundled and signed"
+```
+
+---
+
+### Task 8: Choice in the app, settings row, notices, README
 
 **Files:**
 - Modify: `Sources/VoiceDrop/AppController.swift`, `Sources/VoiceDrop/SettingsWindow.swift`, `README.md`
 
 **Interfaces:**
-- Consumes: `EngineChoice`, `EngineResolution`, `ModelDiscovery`, `OrcaVoiceSettings` (Tasks 2 and 3), `LocalModelEngine` (Task 6), `SettingsWindowController.Hooks` (Step 1 work).
+- Consumes: `EngineChoice`, `EngineResolution`, `ModelDiscovery` incl. `vadModel(in:)`, `OrcaVoiceSettings` (Tasks 2 and 3), `LocalModelEngine` (Task 7), `SettingsWindowController.Hooks` (Step 1 work).
 - Produces:
   - `SettingsWindowController.Hooks.engineMenu: () -> NSMenu` and `engineNote: () -> String?`; a row "Spracherkennung" in the window with a pop-up built from `engineMenu` and the note (a German line such as `Gewähltes Modell nicht gefunden – Apple wird benutzt`) under it.
   - In `AppController`: `private func currentEngine() -> SpeechEngine` (resolves `EngineChoice(stored: defaults.string(forKey: EngineChoice.defaultsKey))` against `ModelDiscovery.installed(in:)` and `OrcaVoiceSettings.read()`; the folder is Orca's `modelsDir` when set, else the default) assigned to `recorder.engine` and the Normal Mode stream's engine.
