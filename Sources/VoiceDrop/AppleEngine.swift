@@ -7,7 +7,7 @@ import VoiceDropCore
 final class AppleEngine: SpeechEngine {
     func makeRequest(
         language: SpeechLanguage,
-        onResult: @escaping @Sendable (String?, Bool, Error?) -> Void
+        onResult: @escaping @Sendable (String?, Bool, Error?, Double?) -> Void
     ) -> Result<SpeechRequest, Recorder.Problem> {
         switch AppleEngine.speechAccess {
         case .allowed: break
@@ -77,7 +77,7 @@ private final class AppleRequest: SpeechRequest, @unchecked Sendable {
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private let task: SFSpeechRecognitionTask
 
-    init(recognizer: SFSpeechRecognizer, onResult: @escaping @Sendable (String?, Bool, Error?) -> Void) {
+    init(recognizer: SFSpeechRecognizer, onResult: @escaping @Sendable (String?, Bool, Error?, Double?) -> Void) {
         request.requiresOnDeviceRecognition = true  // never the cloud
         request.shouldReportPartialResults = true  // so a timeout still has text
         request.addsPunctuation = true
@@ -85,11 +85,28 @@ private final class AppleRequest: SpeechRequest, @unchecked Sendable {
         task = recognizer.recognitionTask(
             with: request,
             resultHandler: { result, error in
-                onResult(result?.bestTranscription.formattedString, result?.isFinal ?? false, error)
+                onResult(
+                    result?.bestTranscription.formattedString, result?.isFinal ?? false, error,
+                    result?.bestTranscription.segments.first?.timestamp)
             })
     }
 
-    func append(_ buffer: AVAudioPCMBuffer) { request.append(buffer) }
-    func endAudio() { request.endAudio() }
-    func cancel() { task.cancel() }
+    /// Audio arriving after the request ended or was cancelled is dropped.
+    private let lock = NSLock()
+    private var closed = false
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard !lock.withLock({ closed }) else { return }
+        request.append(buffer)
+    }
+
+    func endAudio() {
+        lock.withLock { closed = true }
+        request.endAudio()
+    }
+
+    func cancel() {
+        lock.withLock { closed = true }
+        task.cancel()
+    }
 }

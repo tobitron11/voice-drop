@@ -96,7 +96,9 @@ public struct DropMachine: Equatable, Sendable {
             state = .listening(since: t)
             pressedAt = t
             holdConfirmed = false
-            return [.startRecording, .confirmHold(after: SendPolicy.minimumHold, since: t)]
+            // The timer first: starting the recorder can take a moment, and the
+            // threshold counts from the press.
+            return [.confirmHold(after: SendPolicy.minimumHold, since: t), .startRecording]
 
         case (.listening(let since), .holdElapsed(let pressed)):
             if since == pressed { holdConfirmed = true }

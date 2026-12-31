@@ -10,7 +10,7 @@ import Testing
 
     @Test func happyPath() {
         var m = DropMachine()
-        #expect(m.handle(.pressed(at: 10)) == [.startRecording, .confirmHold(after: 0.3, since: 10)])
+        #expect(m.handle(.pressed(at: 10)) == [.confirmHold(after: 0.3, since: 10), .startRecording])
         #expect(m.hud == nil)  // not yet: it may still turn out to be a tap
         m.handle(.holdElapsed(since: 10))
         #expect(m.hud?.text == "● Hört zu…")
@@ -70,7 +70,7 @@ import Testing
         #expect(m.handle(.normalModeClosed(sentTo: nil)) == [])
         #expect(m.state == .idle)
         // Next press is Quick Mode again.
-        #expect(m.handle(.pressed(at: 9)) == [.startRecording, .confirmHold(after: 0.3, since: 9)])
+        #expect(m.handle(.pressed(at: 9)) == [.confirmHold(after: 0.3, since: 9), .startRecording])
     }
 
     @Test func tapStillOpensNormalModeWhenRecordingFailedAtOnce() {
@@ -142,7 +142,7 @@ import Testing
         m.handle(.released(at: 1))
         m.handle(.transcript("x"))
         m.handle(.sendSucceeded(label: "Chief of Staff"))  // token 1
-        #expect(m.handle(.pressed(at: 1.5)) == [.startRecording, .confirmHold(after: 0.3, since: 1.5)])
+        #expect(m.handle(.pressed(at: 1.5)) == [.confirmHold(after: 0.3, since: 1.5), .startRecording])
         m.handle(.released(at: 3))
         m.handle(.transcript(""))  // token 2
         // The first timer fires late: the second feedback stays visible.

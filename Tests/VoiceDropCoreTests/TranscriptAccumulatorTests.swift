@@ -77,4 +77,69 @@ import Testing
         let r = run([("Am Strand.", false), ("Am Strand. Der Badeanzug?", false), ("Am Strand. Der Badeanzug? Die Badehose.", true)])
         #expect(r == "Am Strand. Der Badeanzug? Die Badehose.")
     }
+
+    // MARK: Cases from the review
+
+    @Test func aCumulativeResultMustHoldTheCurrentSegmentToo() {
+        // "Ja" is committed, then a different sentence is current. A new
+        // result that starts with "Ja" but does not hold that sentence must
+        // not make it disappear.
+        let r = run([("Ja", true), ("Wir treffen uns morgen", false), ("Ja und danach essen wir", false)])
+        #expect(r.contains("Wir treffen uns morgen"))
+        #expect(r.contains("Ja und danach essen wir"))
+    }
+
+    @Test func aFinalWithFormattedNumbersReplacesTheLastPartial() {
+        // Apple's final writes numbers as digits; that is the same segment, not a restart.
+        let r = run([("Ich komme um zehn Uhr", false), ("Ich komme um 10 Uhr", true)])
+        #expect(r == "Ich komme um 10 Uhr")
+    }
+
+    @Test func aFinalWithPunctuationAndCapitalsReplacesTheLastPartial() {
+        #expect(run([("ich gehe nach hause", false), ("Ich gehe nach Hause.", true)]) == "Ich gehe nach Hause.")
+    }
+
+    @Test func aShortRestartSharingTheOpeningIsKept() {
+        let r = run([("Ich möchte gehen", false), ("Ich möchte bleiben", false)])
+        #expect(r == "Ich möchte gehen Ich möchte bleiben")
+    }
+
+    @Test func aShorterResultAfterAPauseDoesNotEraseTheLongerOne() {
+        #expect(run([("Das ist wichtig", false), ("Das ist", false)]) == "Das ist wichtig Das ist")
+    }
+
+    @Test func punctuationOnlyResultsChangeNothing() {
+        #expect(run([("Bitte morgen anrufen", false), (".", true)]) == "Bitte morgen anrufen")
+        #expect(run([("Bitte morgen anrufen", false), ("…", false), ("Bitte morgen anrufen heute", false)]) == "Bitte morgen anrufen heute")
+    }
+
+    @Test func differentNumbersAreNeverMerged() {
+        #expect(run([("im Jahr 2025", false), ("im Jahr 2026", false)]) == "im Jahr 2025 im Jahr 2026")
+        #expect(run([("das kostet 12", false), ("das kostet 120", false)]) == "das kostet 12 das kostet 120")
+    }
+
+    // MARK: Segment timing
+
+    @Test func aLaterFirstSegmentMeansAnewStartEvenWithTheSameWords() {
+        var a = TranscriptAccumulator()
+        a.update("Ich gehe nach Hause", isFinal: false, segmentStart: 0.4)
+        a.update("Ich gehe nach Hause jetzt", isFinal: false, segmentStart: 0.4)
+        // After the pause the recognizer reports only the new part, starting 3.1 s into the audio.
+        a.update("Ich gehe nach Hause", isFinal: false, segmentStart: 3.1)
+        #expect(a.text == "Ich gehe nach Hause jetzt Ich gehe nach Hause")
+    }
+
+    @Test func aSteadyFirstSegmentIsARevision() {
+        var a = TranscriptAccumulator()
+        a.update("Ich gehe nach Haus", isFinal: false, segmentStart: 0.4)
+        a.update("Ich gehe nach Hause", isFinal: false, segmentStart: 0.5)
+        #expect(a.text == "Ich gehe nach Hause")
+    }
+
+    @Test func missingTimingFallsBackToTheText() {
+        var a = TranscriptAccumulator()
+        a.update("Hallo Welt", isFinal: false, segmentStart: nil)
+        a.update("Wie geht es dir", isFinal: false, segmentStart: nil)
+        #expect(a.text == "Hallo Welt Wie geht es dir")
+    }
 }

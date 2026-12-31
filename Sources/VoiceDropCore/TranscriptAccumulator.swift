@@ -18,6 +18,8 @@ public struct TranscriptAccumulator: Equatable, Sendable {
     public private(set) var committed = ""
     /// The segment still being refined.
     public private(set) var current = ""
+    /// Where the current segment starts in the audio, when the recognizer says.
+    private var currentStart: Double?
 
     public init() {}
 
@@ -27,35 +29,57 @@ public struct TranscriptAccumulator: Equatable, Sendable {
     public mutating func reset() {
         committed = ""
         current = ""
+        currentStart = nil
     }
 
-    /// A result from the recognizer. An empty one never removes text.
-    public mutating func update(_ incoming: String, isFinal: Bool) {
+    /// A segment whose first word starts this much later than the one before
+    /// is a new segment: a revision never moves the start of its own text.
+    static let newSegmentGap = 0.5
+
+    /// A result from the recognizer. An empty or punctuation-only one never
+    /// removes text. `segmentStart` is the audio time of the result's first
+    /// word (Apple reports it); nil when unknown.
+    public mutating func update(_ incoming: String, isFinal: Bool, segmentStart: Double? = nil) {
         let new = incoming.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !new.isEmpty {
-            if !committed.isEmpty, Self.startsWith(new, prefix: committed) {
+        if !Self.words(new).isEmpty {
+            if Self.holdsEverything(new, committed: committed, current: current) {
                 // The recognizer reported everything again (a cumulative final).
                 committed = ""
                 current = new
-            } else if current.isEmpty || Self.continues(current, new) {
+                currentStart = segmentStart
+            } else if current.isEmpty {
                 current = new
-            } else {
+                currentStart = segmentStart
+            } else if startsLater(segmentStart) || !Self.continues(current, new, isFinal: isFinal) {
                 committed = Self.join(committed, current)
                 current = new
+                currentStart = segmentStart
+            } else {
+                current = new
+                if currentStart == nil { currentStart = segmentStart }
             }
         }
         if isFinal {
             committed = Self.join(committed, current)
             current = ""
+            currentStart = nil
         }
+    }
+
+    private func startsLater(_ start: Double?) -> Bool {
+        guard let start, let currentStart else { return false }
+        return start - currentStart > Self.newSegmentGap
     }
 
     // MARK: Decision
 
     /// True when `new` is a newer version of `previous` and not a fresh start.
-    /// The words of `previous` must agree with the start of `new`; a few words
-    /// at the end may differ, because that is where a recognizer still revises.
-    static func continues(_ previous: String, _ new: String) -> Bool {
+    /// The words of `previous` must agree with the start of `new`. A recognizer
+    /// still revises the end of a longer partial, so a few words there may
+    /// differ; a short partial must agree completely. The final result of a
+    /// segment may also format what was said (numbers as digits), so it only
+    /// has to agree on about half.
+    static func continues(_ previous: String, _ new: String, isFinal: Bool = false) -> Bool {
         let old = words(previous)
         let fresh = words(new)
         guard !old.isEmpty else { return true }
@@ -65,15 +89,26 @@ public struct TranscriptAccumulator: Equatable, Sendable {
             guard similar(a, b) else { break }
             agreeing += 1
         }
-        let mayDiffer = old.count / 3
-        return agreeing >= max(1, old.count - mayDiffer)
+        let needed: Int
+        if isFinal {
+            needed = max(1, (old.count + 1) / 2)
+        } else if old.count <= 3 {
+            needed = old.count
+        } else {
+            needed = old.count - old.count / 3
+        }
+        return agreeing >= needed
     }
 
-    private static func startsWith(_ text: String, prefix: String) -> Bool {
-        let t = words(text)
-        let p = words(prefix)
-        guard !p.isEmpty, t.count >= p.count else { return false }
-        return zip(p, t).allSatisfy { similar($0, $1) }
+    /// `new` repeats the committed text and then carries on with (a version of)
+    /// the current segment, so keeping all three would say everything twice.
+    private static func holdsEverything(_ new: String, committed: String, current: String) -> Bool {
+        guard !committed.isEmpty else { return false }
+        let t = words(new)
+        let c = words(committed)
+        guard c.count <= t.count, zip(c, t).allSatisfy({ similar($0, $1) }) else { return false }
+        let rest = t.dropFirst(c.count).joined(separator: " ")
+        return current.isEmpty || continues(current, rest)
     }
 
     /// Lowercase words without punctuation.
@@ -83,9 +118,12 @@ public struct TranscriptAccumulator: Equatable, Sendable {
             .map(String.init)
     }
 
-    /// The same word, a word still being spoken ("ge" → "gehe"), or a one-letter correction.
+    /// The same word, a word still being spoken ("ge" → "gehe"), or a
+    /// one-letter correction. Anything with a digit must match exactly: 2025
+    /// and 2026, or 12 and 120, are different numbers.
     private static func similar(_ a: String, _ b: String) -> Bool {
         if a == b { return true }
+        if a.contains(where: \.isNumber) || b.contains(where: \.isNumber) { return false }
         let (short, long) = a.count <= b.count ? (a, b) : (b, a)
         if short.count >= 2, long.hasPrefix(short) { return true }
         guard short.count >= 4 else { return false }

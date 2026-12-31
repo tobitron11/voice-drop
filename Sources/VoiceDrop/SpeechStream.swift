@@ -116,9 +116,9 @@ final class SpeechStream {
     private func makeRequest(language: SpeechLanguage, id: Int) -> Result<SpeechRequest, Recorder.Problem> {
         engine().makeRequest(
             language: language,
-            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error in
+            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error, segmentStart in
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.handle(id: id, text: text, isFinal: isFinal, error: error) }
+                    MainActor.assumeIsolated { self?.handle(id: id, text: text, isFinal: isFinal, error: error, segmentStart: segmentStart) }
                 }
             })
     }
@@ -141,16 +141,24 @@ final class SpeechStream {
         onRequestStarted?(id)
     }
 
-    private func handle(id: Int, text: String?, isFinal: Bool, error: Error?) {
+    private func handle(id: Int, text: String?, isFinal: Bool, error: Error?, segmentStart: Double?) {
         guard id == requestID else { return }
+        var reportedFinal = false
         if let text, !text.isEmpty {
             hasText = true
-            accumulator.update(text, isFinal: isFinal)
+            accumulator.update(text, isFinal: isFinal, segmentStart: segmentStart)
             onText?(accumulator.text, isFinal, id)
+            reportedFinal = isFinal
         }
         let ended = isFinal || error != nil
         guard ended else { return }
-        if error != nil, text == nil { onText?("", true, id) }  // ends the request for the panel
+        // However the request ended (an empty final, an error), the panel must
+        // hear that it is over, with the text so far, or its insertion point
+        // stays behind and the next request writes in front of it.
+        if !reportedFinal {
+            accumulator.update("", isFinal: true)
+            onText?(accumulator.text, true, id)
+        }
         if let error, isRunning { FileLog.error("panel recognition ended, starting again", error) }
         // The recognizer ended on its own (silence, length limit) while still
         // recording: carry on with a new request after the text so far.

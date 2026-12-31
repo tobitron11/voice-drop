@@ -163,7 +163,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .panelHotkey(let down):
             normalMode?.hotkey(down: down)
         case .confirmHold(let seconds, let since):
-            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            // Counted from the press, not from now.
+            let remaining = max(0, since + seconds - ProcessInfo.processInfo.systemUptime)
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
                 MainActor.assumeIsolated { self?.dispatch(.holdElapsed(since: since)) }
             }
         }

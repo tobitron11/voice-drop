@@ -47,7 +47,7 @@ func run(_ label: String, cancelAfter: Int? = nil) {
     let done = DispatchSemaphore(value: 0)
     let t0 = now()
     var finals = 0
-    let result = engine.makeRequest(language: .german) { text, isFinal, error in
+    let result = engine.makeRequest(language: .german) { text, isFinal, error, _ in
         print(String(format: "  [%@ %.2fs] %@%@%@", label, now() - t0, isFinal ? "FINAL " : "partial ", text ?? "nil", error.map { " error=\($0)" } ?? ""))
         if isFinal { finals += 1; done.signal() }
     }
