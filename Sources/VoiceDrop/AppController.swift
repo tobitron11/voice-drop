@@ -20,6 +20,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var directory: OrcaDirectory?
     private var orcaReachable: Bool?
     private var loadingDirectory = false
+    /// Last answer to `orca status`. nil until asked.
+    private(set) var orcaStatus: OrcaStatus?
+    private var orcaStatusGeneration = 0
+    var onOrcaStatusChanged: (() -> Void)?
+    private var settings: SettingsWindowController?
+    private var settingsOpen = false
     private let mainMenu = NSMenu()
     private let sendToMenu = NSMenu()
     private let sendToItem = NSMenuItem(title: "Send to", action: nil, keyEquivalent: "")
@@ -31,6 +37,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         static let inputDeviceUID = AudioDeviceChoice.defaultsKey
         static let inputDeviceName = "inputDeviceName"
         static let language = SpeechLanguage.defaultsKey
+        static let showMenuBarIcon = MenuBarIconSetting.defaultsKey
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -44,8 +51,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recorder.language = SpeechLanguage.from(stored: defaults.string(forKey: Keys.language))
         recorder.inputDeviceUID = defaults.string(forKey: Keys.inputDeviceUID)
 
-        setUpStatusItem()
+        onOrcaStatusChanged = { [weak self] in
+            self?.updateStatusIcon()
+            self?.settings?.refresh()
+        }
+        applyIconSetting()
         Recorder.requestMissingAccess()
+        refreshOrcaStatus { [weak self] in
+            guard let self, let status = self.orcaStatus,
+                  let text = LaunchNotice.pill(status: status, iconShown: self.iconShown)
+            else { return }
+            self.dispatch(.failed(text))
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -73,7 +95,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             send(text) { [weak self] result in
                 switch result {
                 case .success(let label): self?.dispatch(.sendSucceeded(label: label))
-                case .failure(let failure): self?.dispatch(.sendFailed(failure.message))
+                case .failure(let failure):
+                    self?.dispatch(.sendFailed(failure.message))
+                    self?.refreshOrcaStatus()
                 }
             }
         case .dismissAfter(let seconds, let token):
@@ -207,6 +231,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.rebuildSendToMenu()
                     if let chipMenu = self.chipMenu { self.fillSendToMenu(chipMenu) }
                     self.normalMode?.destinationChanged()
+                    self.settings?.refresh()
+                    done?()
+                }
+            }
+        }
+    }
+
+    /// Asks `orca status` off the main thread. A slower, older answer never
+    /// replaces a newer one.
+    func refreshOrcaStatus(_ done: (@MainActor () -> Void)? = nil) {
+        orcaStatusGeneration += 1
+        let generation = orcaStatusGeneration
+        OrcaClient.fetchStatus(orcaPath: orcaPath) { [weak self] status in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, generation == self.orcaStatusGeneration else { return }
+                    self.orcaStatus = status
+                    self.onOrcaStatusChanged?()
                     done?()
                 }
             }
@@ -248,6 +290,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.hotkeyRegistered = true
             self.hotkeySettingInvalid = false
             self.defaults.set(new.spec, forKey: Keys.hotkey)
+            self.settings?.refresh()
             return nil
         }
         window.onClose = { [weak self] in
@@ -265,20 +308,41 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu
 
+    private var iconShown: Bool {
+        MenuBarIconSetting.isShown(stored: defaults.object(forKey: Keys.showMenuBarIcon))
+    }
+
+    /// Creates or removes the status item to match the stored setting.
+    private func applyIconSetting() {
+        if iconShown {
+            if statusItem == nil { setUpStatusItem() }
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = item.button {
-            let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Voice Drop")
-            image?.isTemplate = true
-            button.image = image
-            button.toolTip = "Voice Drop"
-        }
         mainMenu.delegate = self
         mainMenu.autoenablesItems = false
         sendToMenu.autoenablesItems = false
         sendToItem.submenu = sendToMenu
         item.menu = mainMenu
         statusItem = item
+        updateStatusIcon()
+        rebuildMainMenu()
+    }
+
+    /// The waveform, or a warning variant while Orca can't be reached.
+    private func updateStatusIcon() {
+        guard let button = statusItem?.button else { return }
+        let notice = orcaStatus?.notice
+        let names = notice == nil ? ["waveform"] : ["waveform.badge.exclamationmark", "exclamationmark.triangle", "waveform"]
+        let image = names.lazy.compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: "Voice Drop") }.first
+        image?.isTemplate = true
+        button.image = image
+        button.toolTip = notice.map { "Voice Drop – \($0)" } ?? "Voice Drop"
         rebuildMainMenu()
     }
 
@@ -286,34 +350,111 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard menu === mainMenu else { return }
         rebuildMainMenu()
         refreshDirectory()
+        refreshOrcaStatus()
     }
 
     private func rebuildMainMenu() {
         let menu = mainMenu
         menu.removeAllItems()
 
+        if let notice = orcaStatus?.notice {
+            menu.addItem(info(notice))
+            menu.addItem(.separator())
+        }
+
         let shown = KeyboardLayout.display(hotkey)
-        let hotkeyTitle = hotkeyRegistered ? "Hotkey: \(shown) – Ändern…" : "Hotkey: \(shown) (belegt, nicht aktiv) – Ändern…"
-        let change = NSMenuItem(title: hotkeyTitle, action: #selector(changeHotkey(_:)), keyEquivalent: "")
-        change.target = self
-        change.toolTip = "Halten zum Sprechen"
-        menu.addItem(change)
+        menu.addItem(info(hotkeyRegistered ? "Hotkey: \(shown)" : "Hotkey: \(shown) (belegt, nicht aktiv)"))
         if hotkeySettingInvalid { menu.addItem(info("Hotkey setting invalid, using default")) }
         menu.addItem(.separator())
 
         menu.addItem(sendToItem)
         rebuildSendToMenu()
-        menu.addItem(microphoneItem())
-        menu.addItem(languageItem())
         menu.addItem(.separator())
 
-        menu.addItem(permission("Microphone access", Recorder.microphoneAccess, pane: "Privacy_Microphone"))
-        menu.addItem(permission("Speech recognition", Recorder.speechAccess, pane: "Privacy_SpeechRecognition"))
-        menu.addItem(.separator())
-
+        let settingsItem = NSMenuItem(title: "Einstellungen…", action: #selector(openSettings(_:)), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
+    }
+
+    // MARK: Settings window
+
+    @objc private func openSettings(_ sender: NSMenuItem) { showSettings() }
+
+    private func showSettings() {
+        settingsOpen = true
+        if settings == nil {
+            settings = SettingsWindowController(hooks: settingsHooks())
+        }
+        refreshDirectory()
+        refreshOrcaStatus()
+        settings?.show()
+    }
+
+    private func settingsHooks() -> SettingsWindowController.Hooks {
+        .init(
+            orcaNotice: { [weak self] in self?.orcaStatus?.notice },
+            recheckOrca: { [weak self] in self?.refreshOrcaStatus() },
+            changeHotkey: { [weak self] in self?.changeHotkey(NSMenuItem()) },
+            hotkeyText: { [weak self] in
+                guard let self else { return "" }
+                let shown = KeyboardLayout.display(self.hotkey)
+                return self.hotkeyRegistered ? shown : "\(shown) (belegt, nicht aktiv)"
+            },
+            destinationMenu: { [weak self] in
+                let menu = NSMenu()
+                menu.autoenablesItems = false
+                self?.fillSendToMenu(menu)
+                return menu
+            },
+            microphoneMenu: { [weak self] in self?.microphoneMenu() ?? NSMenu() },
+            languageMenu: { [weak self] in self?.languageMenu() ?? NSMenu() },
+            permissions: { [weak self] in
+                (self?.permissionRows ?? []).map { row in
+                    let state: String
+                    switch row.access {
+                    case .allowed: state = "erlaubt"
+                    case .denied: state = "abgelehnt"
+                    case .notAsked: state = "noch nicht gefragt"
+                    }
+                    return (name: row.name, state: state, actionable: row.access != .allowed)
+                }
+            },
+            permissionClicked: { [weak self] index in
+                guard let self, self.permissionRows.indices.contains(index) else { return }
+                let row = self.permissionRows[index]
+                switch row.access {
+                case .allowed: break
+                case .notAsked: Recorder.requestMissingAccess()
+                case .denied: self.openPrivacyPane(row.pane)
+                }
+            },
+            iconShown: { [weak self] in self?.iconShown ?? true },
+            setIconShown: { [weak self] shown in
+                guard let self else { return }
+                self.defaults.set(shown, forKey: Keys.showMenuBarIcon)
+                self.applyIconSetting()
+                self.updateStatusIcon()
+            },
+            quit: { NSApp.terminate(nil) },
+            closed: { [weak self] in
+                guard let self else { return }
+                self.settingsOpen = false
+                self.handFocusBack()
+            })
+    }
+
+    private var permissionRows: [(name: String, access: Recorder.Access, pane: String)] {
+        [("Mikrofon", Recorder.microphoneAccess, "Privacy_Microphone"),
+         ("Spracherkennung", Recorder.speechAccess, "Privacy_SpeechRecognition")]
+    }
+
+    private func openPrivacyPane(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     // MARK: Send to
@@ -392,12 +533,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(destination.label, forKey: Keys.destinationLabel)
         rebuildSendToMenu()
         normalMode?.destinationChanged()
+        settings?.refresh()
     }
 
     /// After a window of ours had to take focus: give it back, unless the
     /// panel is open (it keeps the focus and returns it when it closes).
     private func handFocusBack() {
-        if normalMode == nil { NSApp.hide(nil) }
+        if normalMode == nil, !settingsOpen { NSApp.hide(nil) }
     }
 
     /// A small picker with every titled chat Orca knows, newest first.
@@ -428,7 +570,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Microphone
 
-    private func microphoneItem() -> NSMenuItem {
+    private func microphoneMenu() -> NSMenu {
         let devices = AudioDevices.inputs()
         let storedUID = defaults.string(forKey: Keys.inputDeviceUID)
         let choice = AudioDeviceChoice.resolve(storedUID: storedUID, available: devices)
@@ -453,9 +595,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             submenu.addItem(item)
         }
 
-        let item = NSMenuItem(title: "Microphone: \(choice.device?.name ?? "System default")", action: nil, keyEquivalent: "")
-        item.submenu = submenu
-        return item
+        return submenu
     }
 
     @objc private func chooseDevice(_ sender: NSMenuItem) {
@@ -472,7 +612,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Language
 
-    private func languageItem() -> NSMenuItem {
+    private func languageMenu() -> NSMenu {
         let current = recorder.language
         let submenu = NSMenu()
         submenu.autoenablesItems = false
@@ -485,11 +625,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.state = language == current ? .on : .off
             submenu.addItem(item)
         }
-        var title = "Language: \(current.menuTitle)"
-        if !Recorder.onDeviceAvailable(current) { title += " (not available on-device)" }
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.submenu = submenu
-        return item
+        return submenu
     }
 
     @objc private func chooseLanguage(_ sender: NSMenuItem) {
@@ -504,36 +640,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
         return item
-    }
-
-    /// A permission line. When access is missing, clicking it opens the
-    /// matching pane in System Settings.
-    private func permission(_ name: String, _ access: Recorder.Access, pane: String) -> NSMenuItem {
-        let state: String
-        switch access {
-        case .allowed: state = "allowed"
-        case .denied: state = "denied – click to open Settings"
-        case .notAsked: state = "not asked yet – click to ask"
-        }
-        let item = NSMenuItem(title: "\(name): \(state)", action: nil, keyEquivalent: "")
-        if access == .allowed {
-            item.isEnabled = false
-        } else {
-            item.action = #selector(openPrivacyPane(_:))
-            item.target = self
-            item.representedObject = access == .notAsked ? nil : pane
-        }
-        return item
-    }
-
-    @objc private func openPrivacyPane(_ sender: NSMenuItem) {
-        guard let pane = sender.representedObject as? String else {
-            Recorder.requestMissingAccess()
-            return
-        }
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-            NSWorkspace.shared.open(url)
-        }
     }
 }
 
