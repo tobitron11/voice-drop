@@ -218,4 +218,27 @@ public struct DropMachine: Equatable, Sendable {
         case .done(.cancelled): return HUD(text: "Abgebrochen", style: .neutral)
         }
     }
+
+    // MARK: - What the Quick Mode pill shows
+
+    public enum HUDKind: Equatable, Sendable {
+        case listening, transcribing, sending
+        case sent(String)
+        case nothingUnderstood, cancelled
+        case error(String)
+    }
+
+    /// nil exactly when `hud` is nil: idle, Normal Mode, listening before the hold is confirmed.
+    public var hudKind: HUDKind? {
+        switch state {
+        case .idle, .normalMode: return nil
+        case .listening: return holdConfirmed ? .listening : nil
+        case .transcribing: return .transcribing
+        case .sending: return .sending
+        case .done(.sent(let label)): return .sent(label)
+        case .done(.nothingUnderstood): return .nothingUnderstood
+        case .done(.error(let message)): return .error(message)
+        case .done(.cancelled): return .cancelled
+        }
+    }
 }
