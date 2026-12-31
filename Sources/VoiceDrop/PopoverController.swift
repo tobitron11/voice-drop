@@ -14,6 +14,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     private var keyMonitor: Any?
     private var settingsOpened = false
     private var closedAt: Date = .distantPast
+    private var closedProgrammatically = false
 
     /// Called just before the popover shows: refresh Orca, the directory, the model.
     var onWillShow: (() -> Void)?
@@ -60,6 +61,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     func closeHandingOverFocus() -> NSRunningApplication? {
         let app = previousApp
         settingsOpened = true  // nothing to restore here; the panel does it
+        closedProgrammatically = true
         if popover.isShown { popover.performClose(nil) }
         return app
     }
@@ -67,6 +69,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     /// `openingSettings`: the settings window takes the focus, so it is not handed back.
     func close(openingSettings: Bool = false) {
         if openingSettings { settingsOpened = true }
+        closedProgrammatically = true
         // `popoverDidClose` does the rest, also when a click outside closed it.
         popover.performClose(nil)
     }
@@ -77,9 +80,10 @@ final class PopoverController: NSObject, NSPopoverDelegate {
 
     private func finishClose() {
         removeKeyMonitor()
-        // Only a mouse click closes-and-reopens in one go; Esc or a menu choice must not block the next click.
-        let byMouse = [.leftMouseDown, .leftMouseUp].contains(NSApp.currentEvent?.type)
-        closedAt = byMouse ? Date() : .distantPast
+        // Only a click outside (the transient close) can be followed by the same
+        // click reaching the icon; Esc, ⌘, or a choice close it ourselves.
+        closedAt = closedProgrammatically ? .distantPast : Date()
+        closedProgrammatically = false
         let app = previousApp
         previousApp = nil
         // Hand the focus back only while we still have it: a click into another
@@ -94,7 +98,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
             if flags == .command, let key = event.charactersIgnoringModifiers {
                 if key == "," {
                     self.model.actions.openSettings(nil)

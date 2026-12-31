@@ -553,10 +553,13 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// True when the two lists would look different (titles, details, badges, order).
     private static func shownDifferently(_ a: DestinationList, _ b: DestinationList) -> Bool {
-        func key(_ list: [Destination]) -> [String] {
-            list.map { [$0.address, $0.label, $0.detail ?? "", $0.agent ?? "", $0.repo ?? ""].joined(separator: "\u{1F}") }
-        }
+        func key(_ list: [Destination]) -> [[String?]] { list.map(shownKey) }
         return key(a.bots) != key(b.bots) || key(a.projectLeads) != key(b.projectLeads) || key(a.others) != key(b.others)
+    }
+
+    /// Everything about a destination the UI shows.
+    private static func shownKey(_ d: Destination) -> [String?] {
+        [d.address, d.label, d.detail, d.agent, d.repo]
     }
 
     private var onDeviceCache: (at: Date, languages: Set<SpeechLanguage>)?
@@ -580,8 +583,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Destination equality ignores detail, agent and repo; what is shown does not.
         let list = DestinationList.make(directory: directory, query: model.destinationQuery)
         if Self.shownDifferently(model.destinations, list) { model.destinations = list }
-        if model.currentDestination != resolution.destination
-            || model.currentDestination.detail != resolution.destination.detail {
+        if Self.shownKey(model.currentDestination) != Self.shownKey(resolution.destination) {
             model.currentDestination = resolution.destination
         }
         if case .missing(let label)? = resolution.notice {
