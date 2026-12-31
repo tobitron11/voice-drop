@@ -160,7 +160,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         return row
     }
 
-    private let transparencyValue = NSTextField(labelWithString: "")
+    private var transparencyValue = NSTextField(labelWithString: "")
 
     /// A slider for the panel's background; applies the next time the panel opens.
     private func transparencyRow() -> NSView {
@@ -168,6 +168,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             value: hooks.panelTransparency(), minValue: 0, maxValue: PanelAppearance.maxTransparency,
             target: self, action: #selector(transparencyChanged(_:)))
         slider.isContinuous = true
+        transparencyValue = NSTextField(labelWithString: "")  // a fresh label per rebuild, no stacked constraints
         slider.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
         transparencyValue.stringValue = Self.percent(slider.doubleValue)
         transparencyValue.alignment = .right

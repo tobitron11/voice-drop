@@ -60,6 +60,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private var sending = false
     private var closedAlready = false
     private var escArmed = false
+    private var escToken = 0
     private var settingFrame = false
 
     // Where speech goes: the current request's text sits at anchor..<anchor+inserted (UTF-16).
@@ -155,19 +156,25 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
                 self.close(sentTo: label)
             case .failure(let failure):
                 self.showMessage("✗ " + failure.message, error: true)
-                self.mic = PanelMic(locked: self.mic.locked)  // usable again, but not recording
+                self.micStopped()  // usable again, but not recording
                 self.updateMicUI()
             }
         }
     }
 
     func panelEscape() {
+        // The message and its attachment files are on their way; closing now
+        // would delete files the inbox is about to read.
+        guard !sending else { return }
         if MessageBody.needsDiscardConfirm(textView.string) && !escArmed {
             escArmed = true
+            escToken += 1
+            let token = escToken
             showMessage("Noch einmal Esc oder ✕: Text verwerfen.", error: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self, self.escArmed else { return }
+                    // Only the confirmation this timer was started for.
+                    guard let self, self.escArmed, self.escToken == token else { return }
                     self.escArmed = false
                     self.hideMessage()
                 }
@@ -232,6 +239,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     private func add(_ item: AttachmentStore.Item, title: String) {
         attachments.append(Attachment(item: item, thumbnail: NSImage(data: item.data), title: title, writtenPath: nil))
+        escArmed = false
         hideMessage()
         rebuildThumbnails()
     }
@@ -264,6 +272,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
             onClose: { [weak self] in
                 guard let self else { return }
                 self.preview = nil
+                guard !self.closedAlready else { return }
                 // The panel was key before; Esc and typing go back to it.
                 self.panel.makeKeyAndOrderFront(nil)
                 self.panel.makeFirstResponder(self.textView)
@@ -307,6 +316,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
             pendingAnchor = textView.selectedRange().location
             if !stream.start(language: hooks.language(), deviceUID: hooks.deviceUID()) {
                 pendingAnchor = nil
+                micStopped()
             }
         case .stop?:
             stream.stop()
@@ -314,6 +324,14 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
             break
         }
         updateMicUI()
+    }
+
+    /// The stream is not running, so the mic state must say so: locked means
+    /// paused (a click or the next hold starts it again), push-to-talk means
+    /// no hold. Otherwise the mic would count as recording while it is not.
+    private func micStopped() {
+        mic = PanelMic(locked: mic.locked)
+        if mic.locked { _ = mic.clickMic() }
     }
 
     @objc private func toggleLock() {

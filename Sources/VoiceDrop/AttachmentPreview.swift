@@ -60,6 +60,8 @@ final class AttachmentPreview: NSObject, NSWindowDelegate {
         window.level = .modalPanel
         window.hidesOnDeactivate = false
         window.isReleasedWhenClosed = false
+        // Same Spaces behavior as the panel it belongs to, so it shows over full-screen apps too.
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.delegate = self
         window.onEscape = { [weak self] in self?.close() }
         if ext.lowercased() != "pdf" {
