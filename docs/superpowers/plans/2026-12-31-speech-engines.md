@@ -39,8 +39,8 @@ Task 1 is done (spike, gate passed: phrase mode, see `docs/superpowers/notes/202
 - Orca's database missing, unreadable, no `settings` row, no `voice` key, `sttModel` not a string: nil, original untouched, temp copy removed (Task 3 tests).
 - Phrase cutting at its edges: a phrase starting right after another ends, a burst shorter than 0.25 s, a pause of exactly 0.5 s inside a sentence, a phrase over 28 s, and the same probabilities fed in different chunk sizes give the same phrases (Task 6 tests; the spike lost the phrase "Das Meer." in the live run).
 - A stored engine whose model was deleted: Apple is used, the stored value stays, a notice is shown (Task 3 tests).
-- Microphone formats other than 16 kHz mono (44.1/48 kHz stereo, AirPods at 16 kHz mono), zero-length buffers, and `append` after `cancel` or after `endAudio` do not crash and produce correct audio (Task 4 tests, Task 6 manual).
-- Model file removed or corrupt at load time, engine switched while recording, and the idle-unload timer firing during an active request: the drop fails cleanly or falls back, nothing hangs (Task 6, Task 7 manual).
+- Microphone formats other than 16 kHz mono (44.1/48 kHz stereo, AirPods at 16 kHz mono), zero-length buffers, and `append` after `cancel` or after `endAudio` do not crash and produce correct audio (Task 4 tests, Task 7 manual).
+- Model file removed or corrupt at load time, engine switched while recording, and the idle-unload timer firing during an active request: the drop fails cleanly or falls back, nothing hangs (Task 7, Task 8 manual).
 
 ---
 
@@ -83,7 +83,7 @@ git commit -m "Vendor transcribe.cpp 0.6.0 and spike Parakeet streaming"
 
 - [ ] **Step 6: Gate**
 
-Stop. Report the note's go / no-go and numbers to the user. Do not start Tasks 5 to 7 without their answer. On no-go for streaming, the plan changes to the spec's fallback (text per phrase, Silero VAD cuts, batch `transcribe_run`) and Task 6 is rewritten first.
+Stop. Report the note's go / no-go and numbers to the user. Do not start Tasks 5 to 8 without their answer. On no-go for streaming, the plan changes to the spec's fallback (text per phrase, Silero VAD cuts, batch `transcribe_run`) and Task 6 is rewritten first.
 
 ---
 
@@ -97,7 +97,7 @@ Stop. Report the note's go / no-go and numbers to the user. Do not start Tasks 5
 - Produces:
   - `public struct GGUFInfo: Equatable, Sendable { public let architecture: String; public let name: String?; public let variant: String? }`
   - `public enum GGUFHeader { public static func read(_ url: URL) -> GGUFInfo? }`: reads at most the first 8 MiB, little-endian GGUF (magic `GGUF`, version, tensor count, key-value count, then entries: key string, value type, value; types 0 to 12 as in the GGUF spec; strings and arrays are skipped by length); returns nil for anything malformed, truncated, or without `general.architecture`.
-  - `public struct InstalledModel: Equatable, Sendable { public let folderName: String; public let displayName: String; public let fileURL: URL; public let variant: String? }` (`displayName` = `general.name`, else the folder name)
+  - `InstalledModel` already exists in `Sources/VoiceDropCore/InstalledModel.swift` (created by the coordinator so Tasks 2 and 3 can run in parallel); use it, do not redefine it.
   - `public static func ModelDiscovery.vadModel(in folder: URL) -> URL?`: the `.gguf` of the first subfolder (sorted by name) whose architecture is `silero_vad`; nil when there is none.
   - `public enum ModelDiscovery { public static func installed(in folder: URL) -> [InstalledModel] }`: one entry per subfolder with a readable `.gguf` whose architecture is not `silero_vad`; sorted by `displayName` with `localizedStandardCompare`; a missing folder gives `[]`.
 
