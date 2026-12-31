@@ -1,0 +1,152 @@
+import Foundation
+
+/// The state machine behind one voice drop: press, talk, release, send, show
+/// feedback. It is pure: it takes events and returns effects. The app runs the
+/// effects (audio, speech, process, timers) and feeds the results back in.
+///
+///     idle ──press──▶ listening ──release ≥ 0.3 s──▶ transcribing ──text──▶ sending ──ok──▶ done(sent)
+///                        │                               │                      └──fail──▶ done(error)
+///                        └─release < 0.3 s──▶ idle       └──empty──▶ done(nothingUnderstood)
+///     done ──timer──▶ idle        any failure ──▶ done(error)
+public struct DropMachine: Equatable, Sendable {
+    public enum Feedback: Equatable, Sendable {
+        case sent
+        case nothingUnderstood
+        case error(String)
+    }
+
+    public enum State: Equatable, Sendable {
+        case idle
+        case listening(since: Double)
+        case transcribing(holdSeconds: Double)
+        case sending
+        case done(Feedback)
+    }
+
+    public enum Event: Equatable, Sendable {
+        /// Hotkey went down. `at` is a monotonic time in seconds.
+        case pressed(at: Double)
+        /// Hotkey came up.
+        case released(at: Double)
+        /// The final transcript (or the best one when the wait timed out).
+        case transcript(String?)
+        /// Recording or recognition could not start or broke off.
+        case failed(String)
+        case sendSucceeded
+        case sendFailed(String)
+        /// A feedback timer ran out. Stale tokens are ignored.
+        case feedbackExpired(token: Int)
+    }
+
+    public enum Effect: Equatable, Sendable {
+        case startRecording
+        /// Throw the recording away (short tap, or an error).
+        case cancelRecording
+        /// Stop the audio and wait up to `SendPolicy.finalResultTimeout` for the final text.
+        case finishRecording
+        case send(InboxText)
+        case dismissAfter(seconds: Double, token: Int)
+    }
+
+    /// Wraps the transcript so it never ends up in a log by accident through
+    /// string interpolation of an effect.
+    public struct InboxText: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+        public let value: String
+        public init(_ value: String) { self.value = value }
+        public var description: String { "<\(value.count) chars>" }
+        public var debugDescription: String { description }
+    }
+
+    public static let sentFeedbackSeconds = 1.5
+    public static let emptyFeedbackSeconds = 1.5
+    public static let errorFeedbackSeconds = 2.5
+
+    public private(set) var state: State = .idle
+    private var timerToken = 0
+
+    public init() {}
+
+    @discardableResult
+    public mutating func handle(_ event: Event) -> [Effect] {
+        switch (state, event) {
+        case (.idle, .pressed(let t)), (.done, .pressed(let t)):
+            state = .listening(since: t)
+            return [.startRecording]
+
+        case (.listening(let since), .released(let t)):
+            let hold = t - since
+            if SendPolicy.isLongEnough(hold) {
+                state = .transcribing(holdSeconds: hold)
+                return [.finishRecording]
+            }
+            state = .idle
+            return [.cancelRecording]
+
+        case (.transcribing(let hold), .transcript(let text)):
+            switch SendPolicy.decide(holdSeconds: hold, text: text) {
+            case .send(let text):
+                state = .sending
+                return [.send(InboxText(text))]
+            case .empty, .cancel:
+                return show(.nothingUnderstood)
+            }
+
+        case (.listening, .failed(let message)), (.transcribing, .failed(let message)):
+            return [.cancelRecording] + show(.error(message))
+
+        case (.idle, .failed(let message)):
+            return show(.error(message))
+
+        case (.sending, .sendSucceeded):
+            return show(.sent)
+
+        case (.sending, .sendFailed(let message)):
+            return show(.error(message))
+
+        case (.done, .feedbackExpired(let token)) where token == timerToken:
+            state = .idle
+            return []
+
+        default:
+            // Presses while busy, releases without a press, stale timers,
+            // late transcripts after a cancel: nothing to do.
+            return []
+        }
+    }
+
+    private mutating func show(_ feedback: Feedback) -> [Effect] {
+        state = .done(feedback)
+        timerToken += 1
+        let seconds: Double
+        switch feedback {
+        case .sent: seconds = Self.sentFeedbackSeconds
+        case .nothingUnderstood: seconds = Self.emptyFeedbackSeconds
+        case .error: seconds = Self.errorFeedbackSeconds
+        }
+        return [.dismissAfter(seconds: seconds, token: timerToken)]
+    }
+
+    // MARK: - What the HUD shows
+
+    public enum HUDStyle: Equatable, Sendable {
+        case listening, working, success, neutral, error
+    }
+
+    public struct HUD: Equatable, Sendable {
+        public let text: String
+        public let style: HUDStyle
+        public var showsLevel: Bool { style == .listening }
+    }
+
+    /// nil means the HUD is hidden.
+    public var hud: HUD? {
+        switch state {
+        case .idle: return nil
+        case .listening: return HUD(text: "● Hört zu…", style: .listening)
+        case .transcribing, .sending: return HUD(text: "… Verarbeite", style: .working)
+        case .done(.sent): return HUD(text: "✓ An Chief of Staff", style: .success)
+        case .done(.nothingUnderstood): return HUD(text: "Nichts verstanden", style: .neutral)
+        case .done(.error(let message)): return HUD(text: "✗ \(message)", style: .error)
+        }
+    }
+}
