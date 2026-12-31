@@ -14,7 +14,9 @@ final class Recorder {
     /// Input level 0...1, on the main actor, while listening.
     var onLevel: ((Float) -> Void)?
 
-    private let engine = AVAudioEngine()
+    /// A fresh engine per recording, so a switched or reconnected microphone
+    /// (AirPods, dock) never leaves a stale input format behind.
+    private var engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var latestText: String?
@@ -88,6 +90,7 @@ final class Recorder {
         request.taskHint = .dictation
         self.request = request
 
+        engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return fail("Kein Mikrofon") }
