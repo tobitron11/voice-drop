@@ -146,6 +146,15 @@ public struct PanelMic: Equatable, Sendable {
 
     public init(locked: Bool) { self.locked = locked }
 
+    /// Whether a fresh panel records at once. Nothing stored (or a stored
+    /// value that is not a Bool) means yes: the panel listens as soon as it
+    /// opens, and a click on the mic pauses. Unlocking, which is remembered,
+    /// gives push-to-talk.
+    public static func initialLocked(stored: Any?) -> Bool {
+        guard let number = stored as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return true }
+        return number.boolValue
+    }
+
     public var isRecording: Bool {
         guard !closed else { return false }
         return (locked && !paused) || !holds.isEmpty

@@ -177,6 +177,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             destinationLabel: { [weak self] in self?.currentResolution().destination.label ?? Destination.chiefOfStaff.label },
             showDestinations: { [weak self] view in self?.popUpDestinations(from: view) },
             language: { [weak self] in self?.recorder.language ?? .default },
+            transparency: { [weak self] in self?.panelTransparency ?? 0 },
             engine: { [weak self] in self?.currentEngine().engine ?? AppleEngine() },
             deviceUID: { [weak self] in self?.recorder.inputDeviceUID },
             send: { [weak self] text, done in
@@ -446,6 +447,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Settings window
 
+    private var panelTransparency: Double {
+        PanelAppearance.transparency(stored: defaults.object(forKey: PanelAppearance.defaultsKey))
+    }
+
     @objc private func openSettings(_ sender: NSMenuItem) { showSettings() }
 
     private func showSettings() {
@@ -498,6 +503,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if index == 0 { AppleEngine.requestMicrophoneAccess() } else { AppleEngine.requestSpeechAccess() }
                 case .denied: self.openPrivacyPane(row.pane)
                 }
+            },
+            panelTransparency: { [weak self] in self?.panelTransparency ?? 0 },
+            setPanelTransparency: { [weak self] value in
+                self?.defaults.set(min(max(value, 0), PanelAppearance.maxTransparency), forKey: PanelAppearance.defaultsKey)
             },
             iconShown: { [weak self] in self?.iconShown ?? true },
             setIconShown: { [weak self] shown in

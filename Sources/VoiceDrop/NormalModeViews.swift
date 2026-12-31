@@ -28,6 +28,12 @@ final class QuickEntryPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// The window's content view: holds the background and the controls, and lets
+/// a drag on bare areas move the panel.
+final class PanelRoot: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+}
+
 /// The rounded translucent background. Follows light and dark mode.
 final class PanelBackground: NSVisualEffectView {
     override var mouseDownCanMoveWindow: Bool { true }
@@ -234,6 +240,19 @@ final class WaveformView: NSView {
 /// One attachment thumbnail with an ✕.
 final class ThumbnailView: NSView {
     var onRemove: (() -> Void)?
+    /// A click on the picture: show it larger.
+    var onOpen: (() -> Void)?
+
+    // The panel is movable by its background; a click here is a click, not a drag.
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        onOpen?()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
 
     init(image: NSImage?, title: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: 52, height: 52))

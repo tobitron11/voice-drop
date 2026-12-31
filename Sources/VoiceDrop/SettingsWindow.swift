@@ -1,4 +1,5 @@
 import AppKit
+import VoiceDropCore
 
 /// The settings window. A pure view over closures: every value comes from a
 /// hook and every change goes back through one, so the window writes the same
@@ -19,6 +20,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         var engineNote: () -> String?
         var permissions: () -> [(name: String, state: String, actionable: Bool)]
         var permissionClicked: (Int) -> Void
+        /// 0 ... `PanelAppearance.maxTransparency`: how see-through the quick-entry panel is.
+        var panelTransparency: () -> Double
+        var setPanelTransparency: (Double) -> Void
         var iconShown: () -> Bool
         var setIconShown: (Bool) -> Void
         var quit: () -> Void
@@ -96,6 +100,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         add(row("Mikrofon", control: popup(hooks.microphoneMenu())))
         add(row("Sprache", control: popup(hooks.languageMenu())))
         add(row("Spracherkennung", control: popup(hooks.engineMenu())))
+        add(row("Transparenz", control: transparencyRow()))
         if let note = hooks.engineNote() {
             add(row("", control: noteLabel(note)))
         }
@@ -153,6 +158,33 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         row.spacing = 10
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return row
+    }
+
+    private let transparencyValue = NSTextField(labelWithString: "")
+
+    /// A slider for the panel's background; applies the next time the panel opens.
+    private func transparencyRow() -> NSView {
+        let slider = NSSlider(
+            value: hooks.panelTransparency(), minValue: 0, maxValue: PanelAppearance.maxTransparency,
+            target: self, action: #selector(transparencyChanged(_:)))
+        slider.isContinuous = true
+        slider.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
+        transparencyValue.stringValue = Self.percent(slider.doubleValue)
+        transparencyValue.alignment = .right
+        transparencyValue.textColor = .secondaryLabelColor
+        transparencyValue.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        let row = NSStackView(views: [slider, transparencyValue])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 10
+        return row
+    }
+
+    private static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded())) %" }
+
+    @objc private func transparencyChanged(_ sender: NSSlider) {
+        transparencyValue.stringValue = Self.percent(sender.doubleValue)
+        hooks.setPanelTransparency(sender.doubleValue)
     }
 
     private func noteLabel(_ text: String) -> NSView {

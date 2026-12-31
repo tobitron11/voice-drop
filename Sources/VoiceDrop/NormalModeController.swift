@@ -12,6 +12,8 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         var destinationLabel: () -> String
         var showDestinations: (NSView) -> Void
         var language: () -> SpeechLanguage
+        /// 0 (today's look) ... 0.7: how see-through the background is.
+        var transparency: () -> Double
         var engine: () -> SpeechEngine
         var deviceUID: () -> String?
         /// Sends the body; the result is the destination label or a German error.
@@ -34,7 +36,11 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private var mic: PanelMic
 
     // Views
+    /// The window's content: the blurred background underneath, the controls on top.
+    private let root = PanelRoot()
     private let background = PanelBackground()
+    private let closeButton = NSButton()
+    private var preview: AttachmentPreview?
     private let dropView = DropView()
     private let chip = ChipView()
     private let thumbs = NSStackView()
@@ -67,7 +73,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     init(hooks: Hooks) {
         self.hooks = hooks
-        mic = PanelMic(locked: UserDefaults.standard.bool(forKey: PanelMic.defaultsKey))
+        mic = PanelMic(locked: PanelMic.initialLocked(stored: UserDefaults.standard.object(forKey: PanelMic.defaultsKey)))
         super.init()
         buildViews()
         wireStream()
@@ -78,6 +84,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     func open() {
         previousApp = NSWorkspace.shared.frontmostApplication
         chip.title = "→ " + hooks.destinationLabel()
+        background.alphaValue = PanelAppearance.opacity(transparency: hooks.transparency())
         updateMicUI()
         updateTextHeight(resize: false)
         place()
@@ -99,6 +106,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private func close(sentTo label: String?) {
         guard !closedAlready else { return }
         closedAlready = true
+        preview?.close()
         _ = mic.close()
         stream.cancel()
         if label == nil {
@@ -156,7 +164,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     func panelEscape() {
         if MessageBody.needsDiscardConfirm(textView.string) && !escArmed {
             escArmed = true
-            showMessage("Esc noch einmal: Text verwerfen.", error: false)
+            showMessage("Noch einmal Esc oder ✕: Text verwerfen.", error: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.escArmed else { return }
@@ -240,10 +248,31 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         for (index, attachment) in attachments.enumerated() {
             let view = ThumbnailView(image: attachment.thumbnail, title: attachment.title)
             view.onRemove = { [weak self] in self?.remove(at: index) }
+            view.onOpen = { [weak self] in self?.showPreview(at: index) }
             thumbs.addArrangedSubview(view)
         }
         thumbs.isHidden = attachments.isEmpty
         resizeKeepingTop()
+    }
+
+    private func showPreview(at index: Int) {
+        guard attachments.indices.contains(index) else { return }
+        preview?.close()
+        let attachment = attachments[index]
+        guard let window = AttachmentPreview(
+            data: attachment.item.data, ext: attachment.item.ext, title: attachment.title, near: panel,
+            onClose: { [weak self] in
+                guard let self else { return }
+                self.preview = nil
+                // The panel was key before; Esc and typing go back to it.
+                self.panel.makeKeyAndOrderFront(nil)
+                self.panel.makeFirstResponder(self.textView)
+            })
+        else {
+            return showMessage("Vorschau nicht möglich.", error: true)
+        }
+        preview = window
+        window.show()
     }
 
     @objc private func pickFiles() {
@@ -388,12 +417,28 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         background.blendingMode = .behindWindow
         background.state = .active
         background.maskImage = Self.roundedMask(radius: 16)
-        panel.contentView = background
+        root.addSubview(background)
+        background.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            background.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            background.topAnchor.constraint(equalTo: root.topAnchor),
+            background.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        panel.contentView = root
 
         dropView.inputDelegate = self
         dropView.registerForDraggedTypes([.fileURL] + Self.imageTypes)
         dropView.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(dropView)
+        root.addSubview(dropView)
+
+        closeButton.bezelStyle = .regularSquare
+        closeButton.isBordered = false
+        closeButton.image = Symbols.image("xmark", "Schließen", size: 11)
+        closeButton.contentTintColor = .tertiaryLabelColor
+        closeButton.toolTip = "Schließen (Esc)"
+        closeButton.target = self
+        closeButton.action = #selector(closeTapped)
 
         chip.onClick = { [weak self] view in self?.hooks.showDestinations(view) }
 
@@ -467,7 +512,9 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         row.orientation = .horizontal
         row.spacing = 8
 
-        let chipRow = NSStackView(views: [chip, NSView()])
+        let chipFiller = NSView()
+        chipFiller.setContentHuggingPriority(.init(1), for: .horizontal)
+        let chipRow = NSStackView(views: [chip, chipFiller, closeButton])
         chipRow.orientation = .horizontal
 
         let stack = NSStackView(views: [chipRow, thumbs, scroll, message, row])
@@ -480,10 +527,10 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
         let inner = width - 28
         NSLayoutConstraint.activate([
-            dropView.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            dropView.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            dropView.topAnchor.constraint(equalTo: background.topAnchor),
-            dropView.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            dropView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            dropView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            dropView.topAnchor.constraint(equalTo: root.topAnchor),
+            dropView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: dropView.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: dropView.trailingAnchor),
             stack.topAnchor.constraint(equalTo: dropView.topAnchor),
@@ -498,6 +545,9 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     }
 
     @objc private func sendTapped() { panelSend() }
+
+    /// The ✕ does what Esc does, including the second press for a long text.
+    @objc private func closeTapped() { panelEscape() }
 
     private func showMessage(_ text: String, error: Bool) {
         message.stringValue = text
@@ -528,8 +578,8 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     }
 
     private func resizeKeepingTop() {
-        background.layoutSubtreeIfNeeded()
-        let size = background.fittingSize
+        root.layoutSubtreeIfNeeded()
+        let size = root.fittingSize
         let top = panel.frame.maxY
         setFrame(NSRect(x: panel.frame.minX, y: top - size.height, width: size.width, height: size.height))
     }
@@ -553,8 +603,8 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     }
 
     private func place() {
-        background.layoutSubtreeIfNeeded()
-        let size = background.fittingSize
+        root.layoutSubtreeIfNeeded()
+        let size = root.fittingSize
         guard let screen = activeScreen() else { return }
         let v = screen.visibleFrame
         let saved = (defaults.dictionary(forKey: PanelPlacement.defaultsKey) as? [String: String])?[Self.screenID(screen)]
