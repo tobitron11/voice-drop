@@ -4,13 +4,7 @@ A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey
 
 ## What it does
 
-- Runs as a menu-bar agent (no Dock icon). The waveform icon opens a menu with:
-  - the hotkey
-  - **Send to**: where drops go (see below)
-  - **Microphone**: "System default" or one of the Core Audio input devices
-  - **Language**: Deutsch (de-DE) or English (en-US), each marked when the Mac has no on-device model for it
-  - the microphone and speech recognition permissions
-  - Quit
+- Runs as a background agent (no Dock icon). The waveform icon opens a short menu: the Orca status (only when Orca can't be reached), the hotkey, **Send to** (quick switch, see below), **Einstellungen…** and Quit. Everything else is in the settings window (see **Settings window** below).
 One hotkey (default **Control+Option+Space**), two modes:
 
 - **Hold** it (0.3 s or longer): Quick Mode. Speak, let go, it is sent.
@@ -19,7 +13,7 @@ One hotkey (default **Control+Option+Space**), two modes:
 Quick Mode:
 
 - While you hold, a small pill appears below the menu bar: `● Hört zu…` with a level meter. It never takes focus from the app you are in.
-- Let go: Voice Drop waits up to 3 s for the final text, then calls the inbox. The pill shows:
+- Let go: Voice Drop waits up to 3 s (12 s with a local speech model, whose first use can take a few seconds) for the final text, then calls the inbox. The pill shows:
   - `✓ An <destination>` for 1.5 s, then fades out
   - `Nichts verstanden` when no text came out
   - `✗ …` with a short reason on an error: the inbox script's own line (for example `✗ Orca läuft nicht`), or `✗ Inbox Fehler (<code>)`
@@ -78,11 +72,31 @@ The inbox call is always `inbox --to <address> <text>`, the Chief of Staff inclu
 
 ### Privacy
 
-- Recognition is on-device only (`requiresOnDeviceRecognition = true`), in the language from the menu. If the Mac has no on-device model for it, Voice Drop refuses with `Lokale Erkennung nicht verfügbar`. It never falls back to Apple's servers.
-- No network calls, no telemetry, no hooks. The only processes it starts are the inbox script and the two read-only `orca … list --json` calls.
+- Recognition is on-device only, in the language from the settings window: Apple's recognizer with `requiresOnDeviceRecognition = true`, or a local model (see **Speech engines**). If the Mac has no on-device model for it, Voice Drop refuses with `Lokale Erkennung nicht verfügbar`. It never falls back to Apple's servers.
+- No network calls, no telemetry, no hooks. The only processes it starts are the inbox script and the read-only `orca … list --json` and `orca status --json` calls. Orca's own files are only read (see **Speech engines**).
 - Every process is started directly with an argument array, no shell. Of the inbox output only the first line is kept, to show it in the pill or the panel on an error; it is never logged.
 - Attachments stay on this Mac, in `~/.fde-workspace/attachments` (folder 700, files 600). Only their paths go into the message.
 - Errors go to `~/Library/Logs/VoiceDrop.log`: a fixed message plus an error domain and code. Never the text you spoke.
+
+## Settings window
+
+**Einstellungen…** (⌘, in the menu) opens a window with: the hotkey (**Ändern…**), **Senden an**, **Mikrofon**, **Sprache**, **Spracherkennung**, the two permissions, **Menüleisten-Symbol anzeigen** and **Beenden**. Every control writes the same `defaults` keys as before. With the icon switched off (`defaults write local.voicedrop showMenuBarIcon -bool false`) there is no status item and no Dock icon; open the app again (`open -a "Voice Drop"`, Spotlight) to get the window back.
+
+When Orca can't be reached, Voice Drop says so: a banner in the window (with **Neu prüfen**), the first menu line, a warning variant of the icon, the `✗` pill on a failed drop, and, with the icon hidden, one pill at launch. `Orca läuft nicht` means the CLI is there but the app or its runtime doesn't answer; `Orca nicht gefunden` means the CLI path isn't an executable. Dictation keeps working; only sending needs Orca.
+
+## Speech engines
+
+**Spracherkennung** chooses who turns speech into text:
+
+- **Apple (auf dem Gerät)**, the default.
+- **Wie Orca: <model>**: the model chosen in Orca's own voice setup.
+- Any speech model Orca has installed (`~/Library/Application Support/orca/speech-models/<folder>/`, one `.gguf` per folder).
+
+Nothing is downloaded or sent anywhere; Voice Drop only reads Orca's model files and, for "Wie Orca", a read-only copy of Orca's settings database (the copy is deleted again; the original is never opened). Orca's models run in the app itself with transcribe.cpp (MIT, bundled in `Contents/Frameworks`, licenses in `Contents/Resources/Licenses`); Orca does not need to be running.
+
+Local models work in **phrase mode**: Parakeet TDT v3 has no streaming, so Silero VAD (the `silero-vad` model in the same folder; required) cuts your speech at pauses of 0.6 s and each phrase is recognized as a whole. In the panel the text therefore appears per phrase after a pause, not word by word; in Quick Mode the text is ready well under a second after you let go. The model loads in the background at launch (a few seconds the first time per launch) and is freed after 15 minutes without use.
+
+If the chosen model or the VAD model is missing or fails to load, Apple's recognizer is used, the settings window says why, and a pill says `Modell nicht geladen – Apple` once. The speech recognition permission is only asked for when Apple's recognizer is in use. By hand: `defaults write local.voicedrop speechEngine -string apple` (or `orca`, or `model:<folder name>`).
 
 ## Build
 
