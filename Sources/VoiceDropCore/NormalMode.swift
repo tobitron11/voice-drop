@@ -161,38 +161,43 @@ public struct PanelMic: Equatable, Sendable {
     /// On open: locked starts at once, push-to-talk waits for a hold.
     public func onOpen() -> Change? { isRecording ? .start : nil }
 
+    // Each mutation compares isRecording before and after. (Written out
+    // rather than through an inout closure: Swift 6.4 -O crashed on that.)
+
     public mutating func beginHold(_ hold: Hold) -> Change? {
-        update { $0.holds.insert(hold) }
+        let was = isRecording
+        holds.insert(hold)
+        return Self.change(from: was, to: isRecording)
     }
 
     public mutating func endHold(_ hold: Hold) -> Change? {
-        update { $0.holds.remove(hold) }
+        let was = isRecording
+        holds.remove(hold)
+        return Self.change(from: was, to: isRecording)
     }
 
     /// The lock toggle. Locking starts recording (unpaused); unlocking stops
     /// it unless something is still held.
     public mutating func toggleLock() -> Change? {
-        update {
-            $0.locked.toggle()
-            $0.paused = false
-        }
+        let was = isRecording
+        locked.toggle()
+        paused = false
+        return Self.change(from: was, to: isRecording)
     }
 
     /// A click on the mic while locked: pause or resume. Unlocked, a click is
     /// a very short hold and changes nothing here.
     public mutating func clickMic() -> Change? {
         guard locked else { return nil }
-        return update { $0.paused.toggle() }
+        let was = isRecording
+        paused.toggle()
+        return Self.change(from: was, to: isRecording)
     }
 
     /// Sent or closed: recording ends for good.
     public mutating func close() -> Change? {
-        update { $0.closed = true }
-    }
-
-    private mutating func update(_ body: (inout PanelMic) -> Void) -> Change? {
         let was = isRecording
-        body(&self)
+        closed = true
         return Self.change(from: was, to: isRecording)
     }
 }
