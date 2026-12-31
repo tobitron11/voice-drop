@@ -168,6 +168,7 @@ final class Recorder {
         if let text, !text.isEmpty {
             accumulator.update(text, isFinal: isFinal, segmentStart: segmentStart)
             latestText = accumulator.text
+            SpeechDebugLog.result(source: "quick", isFinal: isFinal, start: segmentStart, incoming: text, accumulated: accumulator.text)
         }
         if isFinal {
             deliver()

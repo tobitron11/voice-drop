@@ -136,6 +136,7 @@ final class SpeechStream {
     private func begin(_ request: SpeechRequest, id: Int) {
         hasText = false
         accumulator.reset()
+        SpeechDebugLog.note("panel request \(id) started")
         active = request
         current.set(request)
         onRequestStarted?(id)
@@ -147,6 +148,7 @@ final class SpeechStream {
         if let text, !text.isEmpty {
             hasText = true
             accumulator.update(text, isFinal: isFinal, segmentStart: segmentStart)
+            SpeechDebugLog.result(source: "panel#\(id)", isFinal: isFinal, start: segmentStart, incoming: text, accumulated: accumulator.text)
             onText?(accumulator.text, isFinal, id)
             reportedFinal = isFinal
         }
