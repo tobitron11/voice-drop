@@ -170,6 +170,44 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: Changing the hotkey
+
+    private var hotkeyWindow: HotkeyRecorderWindow?
+
+    /// Opens the recorder. The current hotkey is let go while it is open, so
+    /// pressing it again can be recorded instead of starting a drop.
+    @objc private func changeHotkey(_ sender: NSMenuItem) {
+        if hotkeyWindow != nil { return }
+        if case .listening = machine.state {
+            dispatch(.released(at: ProcessInfo.processInfo.systemUptime))
+        }
+        hotkeys.suspend()
+
+        let window = HotkeyRecorderWindow(current: hotkey)
+        window.onApply = { [weak self] new in
+            guard let self else { return nil }
+            guard self.hotkeys.register(new) else {
+                return "\(KeyboardLayout.display(new)) ist schon belegt. \(KeyboardLayout.display(self.hotkey)) bleibt."
+            }
+            self.hotkey = new
+            self.hotkeyRegistered = true
+            self.hotkeySettingInvalid = false
+            self.defaults.set(new.spec, forKey: Keys.hotkey)
+            return nil
+        }
+        window.onClose = { [weak self] in
+            guard let self else { return }
+            // Cancelled, or the new one was taken: the old one comes back.
+            if self.hotkeys.active == nil {
+                self.hotkeyRegistered = self.hotkeys.register(self.hotkey)
+            }
+            self.hotkeyWindow = nil
+            NSApp.hide(nil)  // hand focus back to the app you came from
+        }
+        hotkeyWindow = window
+        window.show()
+    }
+
     // MARK: Menu
 
     private func setUpStatusItem() {
@@ -199,9 +237,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = mainMenu
         menu.removeAllItems()
 
-        var hotkeyTitle = "Hotkey: \(hotkey.display) (hold to talk)"
-        if !hotkeyRegistered { hotkeyTitle = "Hotkey: \(hotkey.display) (taken, not active)" }
-        menu.addItem(info(hotkeyTitle))
+        let shown = KeyboardLayout.display(hotkey)
+        let hotkeyTitle = hotkeyRegistered ? "Hotkey: \(shown) – Ändern…" : "Hotkey: \(shown) (belegt, nicht aktiv) – Ändern…"
+        let change = NSMenuItem(title: hotkeyTitle, action: #selector(changeHotkey(_:)), keyEquivalent: "")
+        change.target = self
+        change.toolTip = "Halten zum Sprechen"
+        menu.addItem(change)
         if hotkeySettingInvalid { menu.addItem(info("Hotkey setting invalid, using default")) }
         menu.addItem(.separator())
 
