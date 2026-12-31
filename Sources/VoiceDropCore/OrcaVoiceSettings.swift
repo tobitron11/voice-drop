@@ -36,10 +36,10 @@ public struct OrcaVoiceSettings: Equatable, Sendable {
         do {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let copy = dir.appendingPathComponent("profile-state.db")
-            try fm.copyItem(at: database, to: copy)
+            try copyFile(database, to: copy)
             let wal = URL(fileURLWithPath: database.path + "-wal")
             if fm.fileExists(atPath: wal.path) {
-                try fm.copyItem(at: wal, to: URL(fileURLWithPath: copy.path + "-wal"))
+                try copyFile(wal, to: URL(fileURLWithPath: copy.path + "-wal"))
             }
             guard let payload = readPayload(from: copy) else { return nil }
             return parse(payload)
@@ -48,7 +48,24 @@ public struct OrcaVoiceSettings: Equatable, Sendable {
         }
     }
 
-    private static func readPayload(from copy: URL) -> String? {
+    /// Largest database or WAL file we copy, and the largest settings document we read.
+    private static let maxFileBytes = 64 * 1024 * 1024
+    private static let maxPayloadBytes = 4 * 1024 * 1024
+
+    /// Copies the bytes, never the file: a symbolic link in Orca's folder must
+    /// not turn into a link in the temp folder that SQLite would then follow
+    /// back to the original.
+    private static func copyFile(_ source: URL, to destination: URL) throws {
+        let resolved = source.resolvingSymlinksInPath()
+        let size = try resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size <= maxFileBytes else { throw CocoaError(.fileReadTooLarge) }
+        let data = try Data(contentsOf: resolved)
+        guard FileManager.default.createFile(atPath: destination.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    private static func readPayload(from copy: URL) -> Data? {
         var db: OpaquePointer?
         guard sqlite3_open_v2(copy.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
             sqlite3_close(db)
@@ -59,12 +76,14 @@ public struct OrcaVoiceSettings: Equatable, Sendable {
         let sql = "SELECT payload FROM profile_state_documents WHERE domain = 'settings'"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
-        guard sqlite3_step(stmt) == SQLITE_ROW, let text = sqlite3_column_text(stmt, 0) else { return nil }
-        return String(cString: text)
+        guard sqlite3_step(stmt) == SQLITE_ROW, let text = sqlite3_column_blob(stmt, 0) else { return nil }
+        let count = Int(sqlite3_column_bytes(stmt, 0))
+        guard count > 0, count <= maxPayloadBytes else { return nil }
+        return Data(bytes: text, count: count)
     }
 
-    private static func parse(_ payload: String) -> OrcaVoiceSettings? {
-        guard let object = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
+    private static func parse(_ payload: Data) -> OrcaVoiceSettings? {
+        guard let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
               let voice = object["voice"] as? [String: Any],
               let model = voice["sttModel"] as? String else { return nil }
         let dir = (voice["modelsDir"] as? String).flatMap { $0.isEmpty ? nil : $0 }

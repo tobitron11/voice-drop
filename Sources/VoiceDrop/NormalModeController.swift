@@ -307,6 +307,11 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         textView.needsDisplay = true
     }
 
+    /// The app is quitting: stop listening and release the recognizer.
+    func shutdownSpeech() {
+        stream.cancel()
+    }
+
     private func wireStream() {
         stream.engine = hooks.engine
         stream.onRequestStarted = { [weak self] id in

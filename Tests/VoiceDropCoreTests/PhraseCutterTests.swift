@@ -85,6 +85,18 @@ import Testing
         #expect(r[1].endSample > 40 * 16000)
     }
 
+    @Test func hardCutFollowedBySilenceEmitsNoSilencePhrase() {
+        // Speech ends exactly at the 28 s cut; the continuation holds only silence.
+        let r = Self.run(Self.probs(speech: 28, silence: 1))
+        #expect(r.count == 1)
+        #expect(r[0].endSample - r[0].startSample == 28 * 16000)
+    }
+
+    @Test func hardCutContinuationWithBriefSpeechIsKept() {
+        let r = Self.run(Self.probs(speech: 28.1, silence: 1))
+        #expect(r.count == 2)
+    }
+
     @Test func chunkSizeDoesNotMatter() {
         let p = Self.probs(speech: 1, silence: 0.7) + Self.probs(speech: 0.1, silence: 1)
             + Self.probs(speech: 2, silence: 0.5) + Self.probs(speech: 1, silence: 1)

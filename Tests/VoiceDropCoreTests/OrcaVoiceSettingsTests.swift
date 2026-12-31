@@ -98,6 +98,26 @@ private func fingerprint(of dir: URL) throws -> [String: String] {
         #expect(OrcaVoiceSettings.read(database: f.url) == nil)
     }
 
+    @Test func hugePayloadIsNil() throws {
+        let fixture = try FixtureDB()
+        let filler = String(repeating: "x", count: 5 * 1024 * 1024)
+        try fixture.insert(domain: "settings", payload: #"{"voice":{"sttModel":"m","pad":""# + filler + #""}}"#)
+        fixture.close()
+        #expect(OrcaVoiceSettings.read(database: fixture.url) == nil)
+    }
+
+    @Test func symlinkedDatabaseIsReadThroughACopy() throws {
+        let fixture = try FixtureDB()
+        try fixture.insert(domain: "settings", payload: #"{"voice":{"sttModel":"m","modelsDir":""}}"#)
+        fixture.close()
+        let linkDir = FileManager.default.temporaryDirectory.appendingPathComponent("ovs-link-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: linkDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: linkDir) }
+        let link = linkDir.appendingPathComponent("profile-state.db")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: fixture.url)
+        #expect(OrcaVoiceSettings.read(database: link)?.sttModel == "m")
+    }
+
     @Test func brokenPayloadIsNil() throws {
         let f = try FixtureDB()
         try f.insert(domain: "settings", payload: "not json{")

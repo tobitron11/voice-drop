@@ -35,6 +35,9 @@ public struct PhraseCutter {
     private var phraseStart = 0
     private var speechFrames = 0
     private var silentFrames = 0
+    /// After a hard cut the rest of the phrase carries on; it counts only if speech follows the cut.
+    private var continuation = false
+    private var continuationHasSpeech = false
     private var previousEnd = 0
 
     public init(config: Config = .init()) {
@@ -58,14 +61,18 @@ public struct PhraseCutter {
                     speechFrames = 1
                     silentFrames = 0
                     phraseStart = max(previousEnd, frameIndex * config.frameSamples - prerollSamples, 0)
+                    continuation = false
                 }
             } else {
-                if prob >= config.startThreshold { speechFrames += 1 }
+                if prob >= config.startThreshold {
+                    speechFrames += 1
+                    continuationHasSpeech = true
+                }
                 silentFrames = prob < config.endThreshold ? silentFrames + 1 : 0
                 if silentFrames >= pauseFrames {
                     // A too-short burst is dropped, but the state always returns
                     // to "not in speech" so the next phrase is not swallowed.
-                    if speechFrames >= minSpeechFrames {
+                    if speechFrames >= minSpeechFrames, !continuation || continuationHasSpeech {
                         out.append(Phrase(startSample: phraseStart, endSample: frameEnd))
                         previousEnd = frameEnd
                     }
@@ -76,6 +83,8 @@ public struct PhraseCutter {
                     previousEnd = cut
                     phraseStart = cut
                     speechFrames = minSpeechFrames  // continuation: never dropped as a short burst
+                    continuation = true
+                    continuationHasSpeech = false  // a continuation of pure silence is dropped
                     silentFrames = 0
                 }
             }
@@ -87,7 +96,7 @@ public struct PhraseCutter {
     /// Ends the open phrase (if it has enough speech) at `totalSamples`, and resets.
     public mutating func flush(totalSamples: Int) -> [Phrase] {
         var out: [Phrase] = []
-        if inSpeech, speechFrames >= minSpeechFrames, totalSamples > phraseStart {
+        if inSpeech, speechFrames >= minSpeechFrames, !continuation || continuationHasSpeech, totalSamples > phraseStart {
             out.append(Phrase(startSample: phraseStart, endSample: totalSamples))
         }
         frameIndex = 0
@@ -96,6 +105,8 @@ public struct PhraseCutter {
         speechFrames = 0
         silentFrames = 0
         previousEnd = 0
+        continuation = false
+        continuationHasSpeech = false
         return out
     }
 }

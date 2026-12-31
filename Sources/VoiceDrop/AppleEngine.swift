@@ -51,6 +51,14 @@ final class AppleEngine: SpeechEngine {
         SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))?.supportsOnDeviceRecognition ?? false
     }
 
+    nonisolated static func requestSpeechAccess() {
+        if speechAccess == .notAsked { SFSpeechRecognizer.requestAuthorization { _ in } }
+    }
+
+    nonisolated static func requestMicrophoneAccess() {
+        if microphoneAccess == .notAsked { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
+    }
+
     /// Asks for whatever has not been asked yet. Shows the system prompts.
     nonisolated static func requestMissingAccess(includeSpeech: Bool = true) {
         if includeSpeech, speechAccess == .notAsked {

@@ -17,6 +17,7 @@ app: build
 	rm -rf "$(BUNDLE)"
 	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Resources"
 	cp "$$(swift build -c release --show-bin-path)/$(BIN_NAME)" "$(BUNDLE)/Contents/MacOS/$(BIN_NAME)"
+	install_name_tool -delete_rpath "$(CURDIR)/Vendor/transcribe-cpp/lib" "$(BUNDLE)/Contents/MacOS/$(BIN_NAME)"
 	cp Resources/Info.plist "$(BUNDLE)/Contents/Info.plist"
 	plutil -lint "$(BUNDLE)/Contents/Info.plist"
 	mkdir -p "$(BUNDLE)/Contents/Frameworks" "$(BUNDLE)/Contents/Resources/Licenses"

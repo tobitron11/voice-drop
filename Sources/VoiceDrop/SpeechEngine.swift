@@ -12,6 +12,11 @@ protocol SpeechRequest: AnyObject, Sendable {
     func cancel()
 }
 
+/// An engine that broke mid-recognition (not Apple's usual end-of-audio
+/// errors). The recorder must treat it as a failed drop and never send the
+/// partial text it has.
+struct SpeechEngineFailure: Error {}
+
 /// A speech recognizer. `onResult(text, isFinal, error)` reports the text so
 /// far, the final text, or an error; it may be called on any thread.
 protocol SpeechEngine: Sendable {

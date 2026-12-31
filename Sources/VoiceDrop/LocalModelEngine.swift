@@ -14,6 +14,7 @@ import VoiceDropCore
 final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
     private let holder: ModelHolder
     let modelURL: URL
+    let vadURL: URL
     private let lock = NSLock()
     private var problemHandler: (@Sendable (String) -> Void)?
     private var problemReported = false
@@ -26,6 +27,7 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
 
     init(model: InstalledModel, vadModel: URL, unloadAfter: TimeInterval = 15 * 60) {
         modelURL = model.fileURL
+        vadURL = vadModel
         holder = ModelHolder(modelURL: model.fileURL, vadURL: vadModel, unloadAfter: unloadAfter)
     }
 
@@ -46,8 +48,16 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
         return .success(request)
     }
 
-    /// Frees the model now. Call before the app quits: the Metal backend
-    /// aborts if GPU resources are still alive at process exit.
+    /// Loads the models in the background so the first drop does not pay for
+    /// it (Metal setup alone takes about 3 s per app launch). The models are
+    /// freed again after the idle time.
+    func preload() {
+        holder.preload()
+    }
+
+    /// Frees the model now and refuses new work. Call before the app quits,
+    /// after cancelling running requests: the Metal backend aborts if GPU
+    /// resources are still alive at process exit.
     func shutdown() {
         holder.shutdown()
     }
@@ -81,6 +91,7 @@ private final class ModelHolder: @unchecked Sendable {
     }
 
     private var loaded: Loaded?
+    private var isShutDown = false
     private var activeRequests = 0
     private var unloadItem: DispatchWorkItem?
 
@@ -92,6 +103,7 @@ private final class ModelHolder: @unchecked Sendable {
 
     /// On `queue`.
     func ensureLoaded() throws -> Loaded {
+        guard !isShutDown else { throw SpeechEngineFailure() }
         if let loaded { return loaded }
         let asr = try Model(path: modelURL.path)
         let session = try asr.session()
@@ -112,7 +124,13 @@ private final class ModelHolder: @unchecked Sendable {
     /// On `queue`.
     func requestFinished() {
         activeRequests = max(0, activeRequests - 1)
+        scheduleUnload()
+    }
+
+    /// On `queue`.
+    private func scheduleUnload() {
         guard activeRequests == 0, loaded != nil else { return }
+        unloadItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.activeRequests == 0 else { return }
             self.loaded = nil
@@ -121,8 +139,16 @@ private final class ModelHolder: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + unloadAfter, execute: item)
     }
 
+    func preload() {
+        queue.async { [self] in
+            guard !isShutDown, (try? ensureLoaded()) != nil else { return }
+            scheduleUnload()
+        }
+    }
+
     func shutdown() {
         queue.sync {
+            isShutDown = true
             unloadItem?.cancel()
             unloadItem = nil
             loaded = nil
@@ -226,6 +252,10 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
         let frames = Int(buffer.frameLength)
         let channels = Int(buffer.format.channelCount)
         let rate = buffer.format.sampleRate
+        if buffer.format.isInterleaved {
+            // One buffer holding L R L R ...
+            return Chunk(samples: Array(UnsafeBufferPointer(start: data[0], count: frames * channels)), rate: rate, channels: channels)
+        }
         if channels == 1 {
             return Chunk(samples: Array(UnsafeBufferPointer(start: data[0], count: frames)), rate: rate, channels: 1)
         }
@@ -244,7 +274,7 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
             if vad == nil { vad = try loaded.vad.vadSession() }
             if resampler == nil { resampler = PCMResampler(sourceRate: chunk.rate, channels: chunk.channels) }
             let mono = resampler!.convert(interleaved: chunk.samples)
-            guard !mono.isEmpty, let vad else { return }
+            guard !mono.isEmpty, let vad, !isCancelled else { return }
             pcm += mono
             let probabilities = try vad.streamFeed(mono).probs
             try decode(cutter.push(probabilities: probabilities), loaded: loaded)
@@ -269,7 +299,7 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
         }
         finished = true
         let text = phrases.isEmpty ? nil : phrases.joined(separator: " ")
-        onResult(text, true, nil)
+        if !isCancelled { onResult(text, true, nil) }
         vad = nil
         pcm = []
         holder.requestFinished()
@@ -288,7 +318,7 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
             }
             let text = try loaded.session.run(Array(pcm[lo..<hi]), options: options)
                 .text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { continue }
+            guard !text.isEmpty, !isCancelled else { continue }
             phrases.append(text)
             onResult(phrases.joined(separator: " "), false, nil)
         }
@@ -307,13 +337,16 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
         guard !finished else { return }
         finished = true
         failed = true
-        FileLog.error("local recognition failed", error)
-        onProblem("Modell nicht geladen – Apple")
         vad = nil
         pcm = []
         holder.requestFinished()
-        // An error, not a final result: Quick Mode reports a failed drop, and the
-        // panel starts its next request, which by then goes to Apple.
-        if !isCancelled { onResult(nil, false, error) }
+        // A cancelled request failing says nothing about the model.
+        guard !isCancelled else { return }
+        FileLog.error("local recognition failed", error)
+        onProblem("Modell nicht geladen – Apple")
+        // An error, not a final result: Quick Mode reports a failed drop (and
+        // never sends its partial text), and the panel starts its next
+        // request, which by then goes to Apple.
+        onResult(nil, false, SpeechEngineFailure())
     }
 }

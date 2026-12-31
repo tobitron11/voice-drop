@@ -130,6 +130,12 @@ final class Recorder {
     // MARK: Private
 
     private func handleResult(text: String?, isFinal: Bool, error: Error?) {
+        if error is SpeechEngineFailure {
+            FileLog.error("speech engine failed", error)
+            cancel()
+            onEvent?(.failed("Erkennung fehlgeschlagen"))
+            return
+        }
         if let text { latestText = text }
         if isFinal {
             deliver()
