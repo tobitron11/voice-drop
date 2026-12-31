@@ -181,13 +181,21 @@ struct GeneralPage: View {
             PageHeader(title: "Allgemein", intro: "Tastenkürzel, Menüleiste und Berechtigungen.")
             Card(title: "Tastenkürzel") {
                 Line(title: "Halten zum Sprechen, tippen fürs Panel",
-                     detail: model.hotkeyNote ?? "Unter 0,3 s ist ein Tipp",
-                     detailWarning: model.hotkeyNote != nil, divider: false) {
-                    HStack(spacing: 5) {
-                        ForEach(Array(model.hotkeyCaps.enumerated()), id: \.offset) { index, cap in
-                            HotkeyCapView(text: cap, wide: index == model.hotkeyCaps.count - 1 && cap.count > 1)
+                     detail: hotkeyDetail,
+                     detailWarning: model.hotkeyRecording ? model.hotkeyRecordingIsError : model.hotkeyNote != nil,
+                     divider: false) {
+                    if model.hotkeyRecording {
+                        HStack(spacing: 8) {
+                            HotkeyRecordingField(caps: model.hotkeyPreviewCaps)
+                            QuietButton(title: "Abbrechen", action: model.actions.cancelHotkeyRecording)
                         }
-                        QuietButton(title: "Ändern…", action: model.actions.changeHotkey).padding(.leading, 6)
+                    } else {
+                        HStack(spacing: 5) {
+                            ForEach(Array(model.hotkeyCaps.enumerated()), id: \.offset) { index, cap in
+                                HotkeyCapView(text: cap, wide: index == model.hotkeyCaps.count - 1 && cap.count > 1)
+                            }
+                            QuietButton(title: "Ändern…", action: model.actions.startHotkeyRecording).padding(.leading, 6)
+                        }
                     }
                 }
             }
@@ -333,6 +341,38 @@ struct RecognitionPage: View {
         let missing = SpeechLanguage.allCases.filter { $0 != .automatic && !model.onDeviceLanguages.contains($0) }
         guard !missing.isEmpty else { return nil }
         return missing.map { $0.shortTitle + ": kein Modell auf dem Gerät" }.joined(separator: " · ")
+    }
+}
+
+/// The recording state of the hotkey row: a field with an accent border that
+/// shows the keys held so far, or a prompt.
+private struct HotkeyRecordingField: View {
+    let caps: [String]
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if caps.isEmpty {
+                Text("Kombination drücken…")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(VDStyle.swiftUISecondary)
+            } else {
+                ForEach(Array(caps.enumerated()), id: \.offset) { index, cap in
+                    HotkeyCapView(text: cap, wide: index == caps.count - 1 && cap.count > 1)
+                }
+            }
+        }
+        .frame(minWidth: 150, minHeight: 30)
+        .padding(.horizontal, 8)
+        .background(RoundedRectangle(cornerRadius: 9).fill(VDStyle.swiftUIAccent.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(VDStyle.swiftUIAccent, lineWidth: 1.5))
+    }
+}
+
+extension GeneralPage {
+    /// Under the hotkey row: the recording hint, a problem, or how a tap is told apart.
+    var hotkeyDetail: String {
+        if model.hotkeyRecording { return model.hotkeyRecordingHint ?? "" }
+        return model.hotkeyNote ?? "Unter 0,3 s ist ein Tipp"
     }
 }
 

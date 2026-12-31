@@ -11,6 +11,8 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
 
     /// Called when the window closes; `AppController` hands the focus back.
     var onClose: (() -> Void)?
+    /// Called when the window stops being the key window.
+    var onResignKey: (() -> Void)?
 
     var isVisible: Bool { window.isVisible }
 
@@ -45,6 +47,10 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        onResignKey?()
     }
 
     func windowWillClose(_ notification: Notification) {

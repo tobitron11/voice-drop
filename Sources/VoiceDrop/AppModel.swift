@@ -68,7 +68,8 @@ struct AppActions {
     var setTransparency: (Double) -> Void
     var setIconShown: (Bool) -> Void
     var setDebugSpeech: (Bool) -> Void
-    var changeHotkey: () -> Void
+    var startHotkeyRecording: () -> Void
+    var cancelHotkeyRecording: () -> Void
     var recheckOrca: () -> Void
     var openSettings: (SettingsPage?) -> Void
     var permission: (PermissionRow.Kind) -> Void
@@ -80,7 +81,7 @@ struct AppActions {
     static func inert() -> AppActions { AppActions(
         chooseDestination: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
         chooseMicrophone: { _ in }, setPushToTalk: { _ in }, setTransparency: { _ in },
-        setIconShown: { _ in }, setDebugSpeech: { _ in }, changeHotkey: {}, recheckOrca: {},
+        setIconShown: { _ in }, setDebugSpeech: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
         openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {}, quit: {}) }
 }
 
@@ -92,6 +93,12 @@ final class AppModel: ObservableObject {
     @Published var orcaNotice: String?
     @Published var hotkeyCaps: [String] = []
     @Published var hotkeyNote: String?
+    /// True while the settings window records a new hotkey.
+    @Published var hotkeyRecording = false
+    /// The keys held so far while recording (or a refused combination).
+    @Published var hotkeyPreviewCaps: [String] = []
+    @Published var hotkeyRecordingHint: String?
+    @Published var hotkeyRecordingIsError = false
     @Published var destinationQuery = ""
     @Published var destinations = DestinationList.make(directory: nil, query: "")
     @Published var currentDestination = Destination.chiefOfStaff

@@ -40,8 +40,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         let host = SettingsWindowHost(model: model)
         host.onClose = { [weak self] in
             guard let self else { return }
+            self.stopHotkeyRecording()
             self.settingsOpen = false
             self.handFocusBack()
+        }
+        // Recording a hotkey only while the window has the keyboard.
+        host.onResignKey = { [weak self] in
+            guard let self, self.hotkeyMonitor != nil else { return }
+            self.stopHotkeyRecording()
         }
         return host
     }()
@@ -392,43 +398,79 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Changing the hotkey
 
-    private var hotkeyWindow: HotkeyRecorderWindow?
+    /// Watches the keyboard of the settings window while a new hotkey is recorded.
+    private var hotkeyMonitor: Any?
 
-    /// Opens the recorder. The current hotkey is let go while it is open, so
-    /// pressing it again can be recorded instead of starting a drop.
-    private func changeHotkey() {
-        if hotkeyWindow != nil { return }
+    /// Records the next key combination right in the settings window. The
+    /// current hotkey is let go meanwhile, so pressing it again is recorded
+    /// instead of starting a drop. A valid, free combination applies at once.
+    private func startHotkeyRecording() {
+        guard hotkeyMonitor == nil else { return }
         if case .listening = machine.state {
             dispatch(.released(at: ProcessInfo.processInfo.systemUptime))
         }
         hotkeys.suspend()
+        model.hotkeyRecording = true
+        model.hotkeyPreviewCaps = []
+        model.hotkeyRecordingHint = "Neue Kombination drücken · Esc bricht ab"
+        model.hotkeyRecordingIsError = false
+        hotkeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self else { return event }
+            return MainActor.assumeIsolated { self.handleHotkeyRecording(event) } ? nil : event
+        }
+    }
 
-        let window = HotkeyRecorderWindow(current: hotkey)
-        window.onApply = { [weak self] new in
-            guard let self else { return nil }
-            guard self.hotkeys.register(new) else {
-                return "\(KeyboardLayout.display(new)) ist schon belegt. \(KeyboardLayout.display(self.hotkey)) bleibt."
-            }
-            self.hotkey = new
-            self.updateEscapeKeys()  // its modifiers may have changed
-            self.hotkeyRegistered = true
-            self.hotkeySettingInvalid = false
-            self.defaults.set(new.spec, forKey: Keys.hotkey)
-            self.refreshModel()
-            return nil
+    /// True when the event was used up.
+    private func handleHotkeyRecording(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.type == .flagsChanged {
+            // Show the modifiers as they are held.
+            let carbon = HotkeyCapture.carbonModifiers(fromCocoa: UInt(flags.rawValue))
+            model.hotkeyPreviewCaps = Hotkey(keyCode: 0, modifiers: carbon, keyName: "").keyCaps(keyLabel: nil).filter { !$0.isEmpty }
+            return false
         }
-        window.onClose = { [weak self] in
-            guard let self else { return }
-            // Cancelled, or the new one was taken: the old one comes back.
-            if self.hotkeys.active == nil {
-                self.hotkeyRegistered = self.hotkeys.register(self.hotkey)
-            }
-            self.hotkeyWindow = nil
-            self.refreshModel()
-            self.handFocusBack()
+        let plain = flags.intersection([.command, .control, .option, .shift]).isEmpty
+        if plain && event.keyCode == UInt16(kVK_Escape) {
+            stopHotkeyRecording()
+            return true
         }
-        hotkeyWindow = window
-        window.show()
+        switch HotkeyCapture.hotkey(keyCode: event.keyCode, cocoaModifiers: UInt(flags.rawValue)) {
+        case .success(let new):
+            if new == hotkey {
+                stopHotkeyRecording()
+                return true
+            }
+            guard hotkeys.register(new) else {
+                model.hotkeyPreviewCaps = new.keyCaps(keyLabel: KeyboardLayout.label(for: new))
+                model.hotkeyRecordingHint = "\(KeyboardLayout.display(new)) ist schon belegt. Andere Kombination drücken."
+                model.hotkeyRecordingIsError = true
+                return true
+            }
+            hotkey = new
+            updateEscapeKeys()  // its modifiers may have changed
+            hotkeyRegistered = true
+            hotkeySettingInvalid = false
+            defaults.set(new.spec, forKey: Keys.hotkey)
+            stopHotkeyRecording()
+        case .failure(let refusal):
+            model.hotkeyRecordingHint = refusal.hint
+            model.hotkeyRecordingIsError = true
+        }
+        return true
+    }
+
+    /// Ends recording. Without a new hotkey the old one comes back.
+    private func stopHotkeyRecording() {
+        if let hotkeyMonitor { NSEvent.removeMonitor(hotkeyMonitor) }
+        hotkeyMonitor = nil
+        if hotkeys.active == nil {
+            hotkeyRegistered = hotkeys.register(hotkey)
+        }
+        model.hotkeyRecording = false
+        model.hotkeyPreviewCaps = []
+        model.hotkeyRecordingHint = nil
+        model.hotkeyRecordingIsError = false
+        refreshModel()
     }
 
     // MARK: Status item and popover
@@ -493,7 +535,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         controller.mayRestoreFocus = { [weak self] in
             guard let self else { return true }
-            return self.normalMode == nil && self.hotkeyWindow == nil
+            return self.normalMode == nil
         }
         return controller
     }()
@@ -525,7 +567,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self?.defaults.set(on, forKey: Keys.debugSpeech)
                 self?.refreshModel()
             },
-            changeHotkey: { [weak self] in self?.changeHotkey() },
+            startHotkeyRecording: { [weak self] in self?.startHotkeyRecording() },
+            cancelHotkeyRecording: { [weak self] in self?.stopHotkeyRecording() },
             recheckOrca: { [weak self] in
                 // Orca may have just started: ask for the bots and chats again too.
                 self?.refreshOrcaStatus()
@@ -750,7 +793,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// After a window of ours had to take focus: give it back, unless the
     /// panel is open (it keeps the focus and returns it when it closes).
     private func handFocusBack() {
-        if normalMode == nil, !settingsOpen, hotkeyWindow == nil { NSApp.hide(nil) }
+        if normalMode == nil, !settingsOpen { NSApp.hide(nil) }
     }
 
     /// "Weitere…" in the destination menu: the Settings page "Senden an" lists every chat.
