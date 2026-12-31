@@ -52,8 +52,8 @@ final class AppleEngine: SpeechEngine {
     }
 
     /// Asks for whatever has not been asked yet. Shows the system prompts.
-    nonisolated static func requestMissingAccess() {
-        if speechAccess == .notAsked {
+    nonisolated static func requestMissingAccess(includeSpeech: Bool = true) {
+        if includeSpeech, speechAccess == .notAsked {
             SFSpeechRecognizer.requestAuthorization { _ in }
         }
         if microphoneAccess == .notAsked {

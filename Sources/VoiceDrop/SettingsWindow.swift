@@ -14,6 +14,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         var destinationMenu: () -> NSMenu
         var microphoneMenu: () -> NSMenu
         var languageMenu: () -> NSMenu
+        var engineMenu: () -> NSMenu
+        /// Why the chosen engine is not the one in use, or nil.
+        var engineNote: () -> String?
         var permissions: () -> [(name: String, state: String, actionable: Bool)]
         var permissionClicked: (Int) -> Void
         var iconShown: () -> Bool
@@ -92,6 +95,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         add(row("Senden an", control: popup(hooks.destinationMenu())))
         add(row("Mikrofon", control: popup(hooks.microphoneMenu())))
         add(row("Sprache", control: popup(hooks.languageMenu())))
+        add(row("Spracherkennung", control: popup(hooks.engineMenu())))
+        if let note = hooks.engineNote() {
+            add(row("", control: noteLabel(note)))
+        }
 
         add(separator())
 
@@ -146,6 +153,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         row.spacing = 10
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return row
+    }
+
+    private func noteLabel(_ text: String) -> NSView {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+        label.preferredMaxLayoutWidth = Self.width - 2 * Self.inset - Self.labelWidth - 10
+        return label
     }
 
     private func hotkeyRow() -> NSView {

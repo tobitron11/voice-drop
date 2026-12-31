@@ -29,6 +29,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shownOrcaStatus: OrcaStatus?
     private var launchNoticePending = false
     private var settings: SettingsWindowController?
+
+    // Speech engines
+    private var localEngines: [String: LocalModelEngine] = [:]
+    private var failedModels: Set<String> = []
+    private var engineSnapshotAt: Date?
+    private var snapshotModels: [InstalledModel] = []
+    private var snapshotVAD: URL?
+    private var snapshotOrca: OrcaVoiceSettings?
     private var settingsOpen = false
     private let mainMenu = NSMenu()
     private let sendToMenu = NSMenu()
@@ -42,6 +50,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         static let inputDeviceName = "inputDeviceName"
         static let language = SpeechLanguage.defaultsKey
         static let showMenuBarIcon = MenuBarIconSetting.defaultsKey
+        static let speechEngine = EngineChoice.defaultsKey
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -54,6 +63,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recorder.onLevel = { [weak self] level in self?.hud.setLevel(level) }
         recorder.language = SpeechLanguage.from(stored: defaults.string(forKey: Keys.language))
         recorder.inputDeviceUID = defaults.string(forKey: Keys.inputDeviceUID)
+        recorder.engine = { [weak self] in self?.currentEngine().engine ?? AppleEngine() }
 
         onOrcaStatusChanged = { [weak self] in
             guard let self else { return }
@@ -67,7 +77,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.showLaunchNoticeIfDue()
         }
         applyIconSetting()
-        Recorder.requestMissingAccess()
+        // The speech recognition prompt only when Apple's recognizer is the engine in use.
+        if case .apple = currentEngine().resolution.engine {
+            AppleEngine.requestMissingAccess()
+        } else {
+            AppleEngine.requestMissingAccess(includeSpeech: false)
+        }
         launchNoticePending = true
         refreshOrcaStatus()
     }
@@ -93,6 +108,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         recorder.cancel()
         hotkeys.unregister()
+        // The Metal backend aborts if models are still alive at exit.
+        localEngines.values.forEach { $0.shutdown() }
     }
 
     // MARK: State machine
@@ -144,6 +161,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             destinationLabel: { [weak self] in self?.currentResolution().destination.label ?? Destination.chiefOfStaff.label },
             showDestinations: { [weak self] view in self?.popUpDestinations(from: view) },
             language: { [weak self] in self?.recorder.language ?? .default },
+            engine: { [weak self] in self?.currentEngine().engine ?? AppleEngine() },
             deviceUID: { [weak self] in self?.recorder.inputDeviceUID },
             send: { [weak self] text, done in
                 guard let self else { return }
@@ -442,6 +460,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             microphoneMenu: { [weak self] in self?.microphoneMenu() ?? NSMenu() },
             languageMenu: { [weak self] in self?.languageMenu() ?? NSMenu() },
+            engineMenu: { [weak self] in self?.engineMenu() ?? NSMenu() },
+            engineNote: { [weak self] in self?.engineNote() },
             permissions: { [weak self] in
                 (self?.permissionRows ?? []).map { row in
                     let state: String
@@ -597,6 +617,117 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             store(box.destination)
         }
         self.handFocusBack()
+    }
+
+    // MARK: Speech engine
+
+    private var engineChoice: EngineChoice {
+        EngineChoice(stored: defaults.string(forKey: Keys.speechEngine))
+    }
+
+    /// Models, the VAD model and Orca's setting, read from disk. Cached for a
+    /// few seconds: it is read for every recording, and the files are small.
+    private func engineInputs(refresh: Bool = false) -> (models: [InstalledModel], vad: URL?, orca: OrcaVoiceSettings?) {
+        if refresh || engineSnapshotAt.map({ Date().timeIntervalSince($0) > 10 }) ?? true {
+            let orca = OrcaVoiceSettings.read()
+            let folder = orca?.modelsDir.map { URL(fileURLWithPath: $0) }
+                ?? OrcaVoiceSettings.defaultModelsFolder(home: FileManager.default.homeDirectoryForCurrentUser)
+            snapshotModels = ModelDiscovery.installed(in: folder)
+            snapshotVAD = ModelDiscovery.vadModel(in: folder)
+            snapshotOrca = orca
+            engineSnapshotAt = Date()
+        }
+        return (snapshotModels, snapshotVAD, snapshotOrca)
+    }
+
+    /// Why the stored choice is not in use. Shown in the settings window.
+    private enum EngineProblem {
+        case notice(EngineNotice)
+        case noVAD
+        case loadFailed(String)
+    }
+
+    /// The engine for the next recording, and the resolution behind it.
+    private func currentEngine() -> (engine: SpeechEngine, resolution: EngineResolution, problem: EngineProblem?) {
+        let inputs = engineInputs()
+        let resolution = EngineChoice.resolve(engineChoice, installed: inputs.models, orca: inputs.orca)
+        guard case .local(let model) = resolution.engine else {
+            return (AppleEngine(), resolution, resolution.notice.map(EngineProblem.notice))
+        }
+        guard let vad = inputs.vad else {
+            return (AppleEngine(), EngineResolution(engine: .apple, notice: resolution.notice), .noVAD)
+        }
+        if failedModels.contains(model.folderName) {
+            return (AppleEngine(), EngineResolution(engine: .apple, notice: resolution.notice), .loadFailed(model.displayName))
+        }
+        let engine: LocalModelEngine
+        if let existing = localEngines[model.folderName], existing.modelURL == model.fileURL {
+            engine = existing
+        } else {
+            engine = LocalModelEngine(model: model, vadModel: vad)
+            engine.onProblem = { [weak self] _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.localEngineFailed(model.folderName) }
+                }
+            }
+            localEngines[model.folderName]?.shutdown()
+            localEngines[model.folderName] = engine
+        }
+        return (engine, resolution, nil)
+    }
+
+    /// The model would not load: Apple takes over until the model is chosen again.
+    private func localEngineFailed(_ folder: String) {
+        failedModels.insert(folder)
+        settings?.refresh()
+        if case .idle = machine.state { dispatch(.failed("Modell nicht geladen – Apple")) }
+    }
+
+    private func engineNote() -> String? {
+        switch currentEngine().problem {
+        case nil: return nil
+        case .notice(.modelMissing(let name))?: return "Gewähltes Modell „\(name)“ nicht gefunden – Apple wird benutzt."
+        case .notice(.orcaSettingsUnreadable)?: return "Orcas Einstellung ist nicht lesbar – Apple wird benutzt."
+        case .notice(.orcaModelNotInstalled(let name))?: return "Orcas Modell „\(name)“ ist nicht installiert – Apple wird benutzt."
+        case .noVAD?: return "Das Silero-VAD-Modell fehlt in Orcas Modellordner – Apple wird benutzt."
+        case .loadFailed(let name)?: return "„\(name)“ ließ sich nicht laden – Apple wird benutzt."
+        }
+    }
+
+    private func engineMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let inputs = engineInputs(refresh: true)
+        let choice = engineChoice
+
+        func add(_ title: String, _ value: EngineChoice, checked: Bool) {
+            let item = NSMenuItem(title: title, action: #selector(chooseEngine(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value.stored
+            item.state = checked ? .on : .off
+            menu.addItem(item)
+        }
+
+        add("Apple (auf dem Gerät)", .apple, checked: choice == .apple)
+        if let orca = inputs.orca, let model = inputs.models.first(where: { $0.folderName == orca.sttModel }) {
+            add("Wie Orca: \(model.displayName)", .orca, checked: choice == .orca)
+        }
+        if !inputs.models.isEmpty { menu.addItem(.separator()) }
+        for model in inputs.models {
+            add(model.displayName, .model(folder: model.folderName), checked: choice == .model(folder: model.folderName))
+        }
+        return menu
+    }
+
+    @objc private func chooseEngine(_ sender: NSMenuItem) {
+        let choice = EngineChoice(stored: sender.representedObject as? String)
+        defaults.set(choice.stored, forKey: Keys.speechEngine)
+        // Choosing a model again gives a model that failed to load another try.
+        if case .model(let folder) = choice { failedModels.remove(folder) }
+        if choice == .orca, let name = engineInputs().orca?.sttModel { failedModels.remove(name) }
+        // The speech prompt, if Apple is now the engine and nothing was asked yet.
+        if case .apple = currentEngine().resolution.engine { AppleEngine.requestMissingAccess() }
+        settings?.refresh()
     }
 
     // MARK: Microphone

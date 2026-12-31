@@ -13,6 +13,7 @@ import VoiceDropCore
 /// samples and hands them to that queue.
 final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
     private let holder: ModelHolder
+    let modelURL: URL
     private let lock = NSLock()
     private var problemHandler: (@Sendable (String) -> Void)?
     private var problemReported = false
@@ -24,6 +25,7 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
     }
 
     init(model: InstalledModel, vadModel: URL, unloadAfter: TimeInterval = 15 * 60) {
+        modelURL = model.fileURL
         holder = ModelHolder(modelURL: model.fileURL, vadURL: vadModel, unloadAfter: unloadAfter)
     }
 
@@ -33,7 +35,7 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
     ) -> Result<SpeechRequest, Recorder.Problem> {
         guard AppleEngine.microphoneAccess == .allowed else {
             if AppleEngine.microphoneAccess == .notAsked {
-                AppleEngine.requestMissingAccess()
+                AppleEngine.requestMissingAccess(includeSpeech: false)
                 return .failure(Recorder.Problem(message: "Mikrofon erst erlauben"))
             }
             return .failure(Recorder.Problem(message: "Kein Mikrofonzugriff"))
