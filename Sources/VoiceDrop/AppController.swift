@@ -160,8 +160,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let escape = UInt32(kVK_Escape)
         escapeKeys[0].register(Hotkey(keyCode: escape, modifiers: 0, keyName: "escape"))
-        if hotkey.modifiers != 0 {
-            escapeKeys[1].register(Hotkey(keyCode: escape, modifiers: hotkey.modifiers, keyName: "escape"))
+        // With the hotkey's modifiers, unless the hotkey itself is that combination
+        // (Carbon allows one owner per combination).
+        let withModifiers = Hotkey(keyCode: escape, modifiers: hotkey.modifiers, keyName: "escape")
+        if hotkey.modifiers != 0, withModifiers != hotkey {
+            escapeKeys[1].register(withModifiers)
+        } else {
+            escapeKeys[1].suspend()
         }
     }
 
@@ -387,6 +392,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return "\(KeyboardLayout.display(new)) ist schon belegt. \(KeyboardLayout.display(self.hotkey)) bleibt."
             }
             self.hotkey = new
+            self.updateEscapeKeys()  // its modifiers may have changed
             self.hotkeyRegistered = true
             self.hotkeySettingInvalid = false
             self.defaults.set(new.spec, forKey: Keys.hotkey)
