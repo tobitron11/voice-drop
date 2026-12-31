@@ -1,0 +1,87 @@
+@preconcurrency import AVFoundation
+@preconcurrency import Speech
+import VoiceDropCore
+
+/// Apple's recognizer, on device only. There is no cloud fallback: without
+/// on-device support for the language it refuses.
+final class AppleEngine: SpeechEngine {
+    func makeRequest(
+        language: SpeechLanguage,
+        onResult: @escaping @Sendable (String?, Bool, Error?) -> Void
+    ) -> Result<SpeechRequest, Recorder.Problem> {
+        switch AppleEngine.speechAccess {
+        case .allowed: break
+        case .notAsked:
+            AppleEngine.requestMissingAccess()
+            return .failure(Recorder.Problem(message: "Spracherkennung erst erlauben"))
+        case .denied: return .failure(Recorder.Problem(message: "Spracherkennung nicht erlaubt"))
+        }
+        switch AppleEngine.microphoneAccess {
+        case .allowed: break
+        case .notAsked:
+            AppleEngine.requestMissingAccess()
+            return .failure(Recorder.Problem(message: "Mikrofon erst erlauben"))
+        case .denied: return .failure(Recorder.Problem(message: "Kein Mikrofonzugriff"))
+        }
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.rawValue)),
+              recognizer.supportsOnDeviceRecognition
+        else { return .failure(Recorder.Problem(message: "Lokale Erkennung nicht verfügbar")) }
+        return .success(AppleRequest(recognizer: recognizer, onResult: onResult))
+    }
+
+    // MARK: Permissions
+
+    nonisolated static var microphoneAccess: Recorder.Access {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return .allowed
+        case .notDetermined: return .notAsked
+        default: return .denied
+        }
+    }
+
+    nonisolated static var speechAccess: Recorder.Access {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: return .allowed
+        case .notDetermined: return .notAsked
+        default: return .denied
+        }
+    }
+
+    nonisolated static func onDeviceAvailable(_ language: SpeechLanguage) -> Bool {
+        SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))?.supportsOnDeviceRecognition ?? false
+    }
+
+    /// Asks for whatever has not been asked yet. Shows the system prompts.
+    nonisolated static func requestMissingAccess() {
+        if speechAccess == .notAsked {
+            SFSpeechRecognizer.requestAuthorization { _ in }
+        }
+        if microphoneAccess == .notAsked {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        }
+    }
+}
+
+/// An SFSpeech request with its task. The request is appended to from the
+/// audio thread and ended from the main actor, which
+/// SFSpeechAudioBufferRecognitionRequest supports.
+private final class AppleRequest: SpeechRequest, @unchecked Sendable {
+    private let request = SFSpeechAudioBufferRecognitionRequest()
+    private let task: SFSpeechRecognitionTask
+
+    init(recognizer: SFSpeechRecognizer, onResult: @escaping @Sendable (String?, Bool, Error?) -> Void) {
+        request.requiresOnDeviceRecognition = true  // never the cloud
+        request.shouldReportPartialResults = true  // so a timeout still has text
+        request.addsPunctuation = true
+        request.taskHint = .dictation
+        task = recognizer.recognitionTask(
+            with: request,
+            resultHandler: { result, error in
+                onResult(result?.bestTranscription.formattedString, result?.isFinal ?? false, error)
+            })
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) { request.append(buffer) }
+    func endAudio() { request.endAudio() }
+    func cancel() { task.cancel() }
+}

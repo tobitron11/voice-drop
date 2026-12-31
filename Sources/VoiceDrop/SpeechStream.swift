@@ -1,5 +1,4 @@
 @preconcurrency import AVFoundation
-@preconcurrency import Speech
 import VoiceDropCore
 
 /// Live, on-device dictation for the Normal Mode panel. Audio runs while
@@ -17,10 +16,13 @@ final class SpeechStream {
     var onError: ((String) -> Void)?
 
     private(set) var isRunning = false
-    private var engine: AVAudioEngine?
-    private var recognizer: SFSpeechRecognizer?
+    /// The speech engine, read once per request.
+    var engine: () -> SpeechEngine = { AppleEngine() }
+
+    private var audioEngine: AVAudioEngine?
     private let current = CurrentRequest()
-    private var task: SFSpeechRecognitionTask?
+    /// The request whose result is still awaited (also after `stop`).
+    private var active: SpeechRequest?
     private var requestID = 0
     private var hasText = false
 
@@ -28,17 +30,23 @@ final class SpeechStream {
     @discardableResult
     func start(language: SpeechLanguage, deviceUID: String?) -> Bool {
         guard !isRunning else { return true }
-        switch Recorder.onDeviceRecognizer(language) {
-        case .success(let r): recognizer = r
+        // Permissions and the recognizer are checked before the audio is touched.
+        let first: SpeechRequest
+        requestID += 1
+        switch makeRequest(language: language, id: requestID) {
+        case .success(let r): first = r
         case .failure(let problem):
             onError?(problem.message)
             return false
         }
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
+        self.language = language
+        let audioEngine = AVAudioEngine()
+        let input = audioEngine.inputNode
         Recorder.selectInputDevice(uid: deviceUID, on: input)
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
+            first.cancel()
+            requestID += 1  // its late cancel result must not look current
             onError?("Kein Mikrofon")
             return false
         }
@@ -51,12 +59,12 @@ final class SpeechStream {
                                  }
                              }
                          })
-        self.engine = engine
+        self.audioEngine = audioEngine
         isRunning = true
-        newRequest()
-        engine.prepare()
+        begin(first, id: requestID)
+        audioEngine.prepare()
         do {
-            try engine.start()
+            try audioEngine.start()
         } catch {
             FileLog.error("panel audio engine did not start", error)
             cancel()
@@ -79,7 +87,7 @@ final class SpeechStream {
     func restartRequest() {
         guard isRunning else { return }
         if hasText {
-            task?.cancel()
+            active?.cancel()
             newRequest()
         } else {
             onRequestStarted?(requestID)
@@ -91,32 +99,42 @@ final class SpeechStream {
         isRunning = false
         stopAudio()
         _ = current.take()
-        task?.cancel()
-        task = nil
+        active?.cancel()
+        active = nil
         requestID += 1  // late results of the old request are dropped
     }
 
     // MARK: Private
 
-    private func newRequest() {
-        guard let recognizer else { return }
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true  // never the cloud
-        request.shouldReportPartialResults = true
-        request.addsPunctuation = true
-        request.taskHint = .dictation
-        requestID += 1
-        hasText = false
-        let id = requestID
-        current.set(request)
-        onRequestStarted?(id)
-        task = recognizer.recognitionTask(
-            with: request,
-            resultHandler: Recorder.makeResultHandler { [weak self] text, isFinal, error in
+    /// Language of the running stream, for the requests after the first.
+    private var language: SpeechLanguage = .default
+
+    /// Asks the engine for a request whose results are tagged `id`.
+    private func makeRequest(language: SpeechLanguage, id: Int) -> Result<SpeechRequest, Recorder.Problem> {
+        engine().makeRequest(
+            language: language,
+            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.handle(id: id, text: text, isFinal: isFinal, error: error) }
                 }
             })
+    }
+
+    private func newRequest() {
+        requestID += 1
+        switch makeRequest(language: language, id: requestID) {
+        case .success(let request): begin(request, id: requestID)
+        case .failure(let problem):
+            cancel()
+            onError?(problem.message)
+        }
+    }
+
+    private func begin(_ request: SpeechRequest, id: Int) {
+        hasText = false
+        active = request
+        current.set(request)
+        onRequestStarted?(id)
     }
 
     private func handle(id: Int, text: String?, isFinal: Bool, error: Error?) {
@@ -135,10 +153,10 @@ final class SpeechStream {
     }
 
     private func stopAudio() {
-        guard let engine else { return }
-        if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
-        self.engine = nil
+        guard let audioEngine else { return }
+        if audioEngine.isRunning { audioEngine.stop() }
+        audioEngine.inputNode.removeTap(onBus: 0)
+        self.audioEngine = nil
     }
 
     private nonisolated static func makeTap(
@@ -155,10 +173,10 @@ final class SpeechStream {
 /// tap runs on the audio thread, hence the lock.
 final class CurrentRequest: @unchecked Sendable {
     private let lock = NSLock()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var request: SpeechRequest?
 
-    func set(_ r: SFSpeechAudioBufferRecognitionRequest) {
-        let old = lock.withLock { () -> SFSpeechAudioBufferRecognitionRequest? in
+    func set(_ r: SpeechRequest) {
+        let old = lock.withLock { () -> SpeechRequest? in
             let old = request
             request = r
             return old
@@ -166,7 +184,7 @@ final class CurrentRequest: @unchecked Sendable {
         old?.endAudio()
     }
 
-    func take() -> SFSpeechAudioBufferRecognitionRequest? {
+    func take() -> SpeechRequest? {
         lock.withLock {
             let r = request
             request = nil
