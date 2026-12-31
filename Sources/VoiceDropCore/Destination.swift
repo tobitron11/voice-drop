@@ -11,20 +11,26 @@ public struct Destination: Equatable, Hashable, Sendable {
     public let kind: Kind
     /// Extra context for pickers, e.g. "workspace · working". Not part of equality.
     public let detail: String?
+    /// The agent behind it as Orca names it ("claude", "pi", "codex", ...). Not part of equality.
+    public let agent: String?
+    /// The repo of a chat, when Orca knows one. Not part of equality.
+    public let repo: String?
 
-    public init(address: String, label: String, kind: Kind, detail: String? = nil) {
+    public init(address: String, label: String, kind: Kind, detail: String? = nil, agent: String? = nil, repo: String? = nil) {
         self.address = address
         self.label = label
         self.kind = kind
         self.detail = detail
+        self.agent = agent
+        self.repo = repo
     }
 
-    public static func bot(_ name: String, detail: String? = nil) -> Destination {
-        Destination(address: "bot:" + name, label: name, kind: .bot, detail: detail)
+    public static func bot(_ name: String, detail: String? = nil, agent: String? = nil) -> Destination {
+        Destination(address: "bot:" + name, label: name, kind: .bot, detail: detail, agent: agent)
     }
 
-    public static func chat(sessionId: String, title: String, detail: String? = nil) -> Destination {
-        Destination(address: "orca_session_id:" + sessionId, label: title, kind: .chat, detail: detail)
+    public static func chat(sessionId: String, title: String, detail: String? = nil, agent: String? = nil, repo: String? = nil) -> Destination {
+        Destination(address: "orca_session_id:" + sessionId, label: title, kind: .chat, detail: detail, agent: agent, repo: repo)
     }
 
     public static let chiefOfStaff = Destination.bot("Chief of Staff")
@@ -40,12 +46,40 @@ public struct Destination: Equatable, Hashable, Sendable {
         return Destination(address: address, label: label, kind: kind)
     }
 
+    /// The badge a picker shows: BOT for bots, the agent for chats.
+    public var badge: DestinationBadge? {
+        if kind == .bot { return .bot }
+        guard let agent = agent?.trimmingCharacters(in: .whitespacesAndNewlines), !agent.isEmpty else { return nil }
+        switch agent.lowercased() {
+        case "claude": return .claude
+        case "pi": return .pi
+        case "codex": return .codex
+        default: return .other(agent)
+        }
+    }
+
     public static func == (a: Destination, b: Destination) -> Bool {
         a.address == b.address && a.label == b.label && a.kind == b.kind
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(address)
+    }
+}
+
+/// The small tag next to a destination in the picker.
+public enum DestinationBadge: Equatable, Sendable {
+    case bot, claude, pi, codex
+    case other(String)
+
+    public var label: String {
+        switch self {
+        case .bot: "BOT"
+        case .claude: "Claude"
+        case .pi: "Pi"
+        case .codex: "Codex"
+        case .other(let id): id.prefix(1).uppercased() + id.dropFirst()
+        }
     }
 }
 
@@ -89,7 +123,7 @@ public struct OrcaDirectory: Equatable, Sendable {
                   !name.isEmpty, seen.insert(name).inserted
             else { return nil }
             let paused = bot["paused"] as? Bool ?? false
-            return .bot(name, detail: paused ? "paused" : nil)
+            return .bot(name, detail: paused ? "paused" : nil, agent: Self.trimmed(bot["agent"]))
         }
     }
 
@@ -107,11 +141,18 @@ public struct OrcaDirectory: Equatable, Sendable {
                 .compactMap { $0?.isEmpty == false ? $0 : nil }
                 .joined(separator: " · ")
             let updated = (agent["updatedAt"] as? NSNumber)?.doubleValue ?? 0
-            return (.chat(sessionId: id, title: title, detail: detail.isEmpty ? nil : detail), updated)
+            let chat = Destination.chat(sessionId: id, title: title, detail: detail.isEmpty ? nil : detail,
+                                        agent: Self.trimmed(agent["agent"]), repo: Self.trimmed(agent["repo"]))
+            return (chat, updated)
         }
         return rows.enumerated()
             .sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }
             .map(\.element.0)
+    }
+
+    private static func trimmed(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
     }
 
     private static func resultObject(_ data: Data) throws(ParseError) -> [String: Any] {
