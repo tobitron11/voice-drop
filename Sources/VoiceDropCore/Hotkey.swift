@@ -71,14 +71,20 @@ public struct Hotkey: Equatable, Sendable {
     /// (key names in the spec are US key positions: on a German layout the
     /// key "y" is labelled Z).
     public func display(keyLabel: String?) -> String {
-        var s = ""
-        if modifiers & Hotkey.control != 0 { s += "⌃" }
-        if modifiers & Hotkey.option != 0 { s += "⌥" }
-        if modifiers & Hotkey.shift != 0 { s += "⇧" }
-        if modifiers & Hotkey.command != 0 { s += "⌘" }
-        if let keyLabel, !keyLabel.isEmpty { return s + keyLabel.uppercased() }
+        keyCaps(keyLabel: keyLabel).joined()
+    }
+
+    /// One cap per modifier (⌃ ⌥ ⇧ ⌘), then one for the key: the layout label
+    /// when given, else its name ("Space", "F5", "K"; escape shows as "Esc").
+    public func keyCaps(keyLabel: String?) -> [String] {
+        var caps: [String] = []
+        if modifiers & Hotkey.control != 0 { caps.append("⌃") }
+        if modifiers & Hotkey.option != 0 { caps.append("⌥") }
+        if modifiers & Hotkey.shift != 0 { caps.append("⇧") }
+        if modifiers & Hotkey.command != 0 { caps.append("⌘") }
+        if let keyLabel, !keyLabel.isEmpty { return caps + [keyLabel.uppercased()] }
         let name = keyName.count == 1 ? keyName.uppercased() : keyName.prefix(1).uppercased() + keyName.dropFirst()
-        return s + name
+        return caps + [name == "Escape" ? "Esc" : name]
     }
 
     /// The spec string `parse` reads back, e.g. "ctrl+opt+space".

@@ -125,7 +125,7 @@ import Testing
         m.handle(.released(at: 1))
         m.handle(.transcript("x"))
         m.handle(.sendSucceeded(label: "Project Lead · Acme Portal"))
-        #expect(m.hud?.text == "✓ An Project Lead · Acme Portal")
+        #expect(m.hudKind == .sent("Project Lead · Acme Portal"))
     }
 }
 

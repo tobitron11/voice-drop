@@ -1,0 +1,126 @@
+import Foundation
+import SwiftUI
+import VoiceDropCore
+
+/// The pages of the settings window, in the order of the sidebar.
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case general, recording, recognition, destinations, appearance, about
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: "Allgemein"
+        case .recording: "Aufnahme"
+        case .recognition: "Erkennung"
+        case .destinations: "Senden an"
+        case .appearance: "Darstellung"
+        case .about: "Über"
+        }
+    }
+
+    /// The tile color of the sidebar, as in the mockup.
+    var tileColor: Color {
+        switch self {
+        case .general: Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
+        case .recording: Color(red: 0xFF / 255, green: 0x5A / 255, blue: 0x4F / 255)
+        case .recognition: Color(red: 0x6B / 255, green: 0x72 / 255, blue: 0xFF / 255)
+        case .destinations: Color(red: 0x2F / 255, green: 0x9B / 255, blue: 0xFF / 255)
+        case .appearance: Color(red: 0xFF / 255, green: 0x6F / 255, blue: 0xA8 / 255)
+        case .about: Color(red: 0x5B / 255, green: 0x5B / 255, blue: 0x66 / 255)
+        }
+    }
+
+    /// SF Symbol shown in the tile.
+    var symbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .recording: "mic.fill"
+        case .recognition: "waveform"
+        case .destinations: "paperplane.fill"
+        case .appearance: "sparkles"
+        case .about: "info"
+        }
+    }
+}
+
+/// One permission as the settings window shows it.
+struct PermissionRow: Identifiable, Equatable {
+    enum Kind { case microphone, speech }
+
+    let kind: Kind
+    let title: String
+    let detail: String?
+    let allowed: Bool
+    /// The button label when the permission is not granted ("Erlauben", "Öffnen…").
+    let actionTitle: String?
+    var id: Kind { kind }
+}
+
+/// What the new UI can ask the app to do. Every closure calls the code path
+/// of `AppController` that writes the same `defaults` key as before.
+struct AppActions {
+    var chooseDestination: (Destination) -> Void
+    var chooseEngine: (EngineChoice) -> Void
+    var chooseLanguage: (SpeechLanguage) -> Void
+    var chooseMicrophone: (String?) -> Void
+    var setPushToTalk: (Bool) -> Void
+    var setTransparency: (Double) -> Void
+    var setIconShown: (Bool) -> Void
+    var setDebugSpeech: (Bool) -> Void
+    var changeHotkey: () -> Void
+    var recheckOrca: () -> Void
+    var openSettings: (SettingsPage?) -> Void
+    var permission: (PermissionRow.Kind) -> Void
+    var revealLicenses: () -> Void
+    var revealErrorLog: () -> Void
+    var quit: () -> Void
+
+    /// Does nothing. For rendering views without an app behind them.
+    static func inert() -> AppActions { AppActions(
+        chooseDestination: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
+        chooseMicrophone: { _ in }, setPushToTalk: { _ in }, setTransparency: { _ in },
+        setIconShown: { _ in }, setDebugSpeech: { _ in }, changeHotkey: {}, recheckOrca: {},
+        openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {}, quit: {}) }
+}
+
+/// Everything the popover and the settings window show. `AppController` keeps
+/// it up to date (`refreshModel()`); the views change things only through `actions`.
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var status = StatusSummary.make(orca: nil, recording: false)
+    @Published var orcaNotice: String?
+    @Published var hotkeyCaps: [String] = []
+    @Published var hotkeyNote: String?
+    @Published var destinationQuery = ""
+    @Published var destinations = DestinationList.make(directory: nil, query: "")
+    @Published var currentDestination = Destination.chiefOfStaff
+    @Published var destinationNotice: String?
+    @Published var engineRows: [EngineRow] = []
+    @Published var engineNote: String?
+    @Published var language = SpeechLanguage.default
+    @Published var onDeviceLanguages: Set<SpeechLanguage> = Set(SpeechLanguage.allCases)
+    @Published var microphones: [AudioInputDevice] = []
+    @Published var microphoneUID: String?
+    @Published var microphoneNote: String?
+    @Published var pushToTalk = false
+    @Published var transparency = 0.0
+    @Published var iconShown = true
+    @Published var permissions: [PermissionRow] = []
+    @Published var debugSpeech = false
+    @Published var page = SettingsPage.general
+
+    let actions: AppActions
+
+    init(actions: AppActions) {
+        self.actions = actions
+    }
+
+    /// The row of the chosen engine, for the popover's "Erkennung" row.
+    var selectedEngineRow: EngineRow? { engineRows.first(where: \.selected) }
+
+    /// The name of the chosen microphone, "Systemstandard" when none is chosen or it is gone.
+    var microphoneTitle: String {
+        microphones.first(where: { $0.uid == microphoneUID })?.name ?? "Systemstandard"
+    }
+}

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import UniformTypeIdentifiers
 import VoiceDropCore
 
@@ -34,9 +35,60 @@ final class PanelRoot: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
 }
 
-/// The rounded translucent background. Follows light and dark mode.
+/// The rounded glass background: blur underneath, `VDStyle.glassTint` and a
+/// hairline on top. The controller fades this view (and only this view) with
+/// the transparency setting.
 final class PanelBackground: NSVisualEffectView {
     override var mouseDownCanMoveWindow: Bool { true }
+
+    private let tint = GlassTint()
+
+    init() {
+        super.init(frame: .zero)
+        material = .hudWindow
+        blendingMode = .behindWindow
+        state = .active
+        appearance = NSAppearance(named: .darkAqua)
+        maskImage = Self.roundedMask(radius: VDStyle.panelRadius)
+        tint.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(tint)
+        NSLayoutConstraint.activate([
+            tint.leadingAnchor.constraint(equalTo: leadingAnchor),
+            tint.trailingAnchor.constraint(equalTo: trailingAnchor),
+            tint.topAnchor.constraint(equalTo: topAnchor),
+            tint.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+}
+
+private final class GlassTint: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = VDStyle.panelRadius
+        layer?.cornerCurve = .continuous
+        layer?.backgroundColor = VDStyle.glassTint.cgColor
+        layer?.borderWidth = 1
+        layer?.borderColor = VDStyle.line.cgColor
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
 /// Things the text view and the background hand to the controller.
@@ -112,7 +164,7 @@ final class PanelTextView: NSTextView {
         super.draw(dirtyRect)
         guard string.isEmpty else { return }
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: font ?? .systemFont(ofSize: 15), .foregroundColor: NSColor.placeholderTextColor,
+            .font: font ?? .systemFont(ofSize: 16), .foregroundColor: VDStyle.faint,
         ]
         let origin = NSPoint(x: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 5),
                              y: textContainerInset.height)
@@ -134,10 +186,12 @@ final class DropView: NSView {
     }
 }
 
-/// "→ Chief of Staff". A click opens the destination list; a drag moves the panel.
+/// The destination chip: a green dot and the label. A click opens the
+/// destination list; a drag moves the panel.
 final class ChipView: NSView {
     var onClick: ((NSView) -> Void)?
     private let label = NSTextField(labelWithString: "")
+    private let dot = NSView()
 
     var title: String {
         get { label.stringValue }
@@ -150,25 +204,38 @@ final class ChipView: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-        label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.textColor = .secondaryLabelColor
+        layer?.backgroundColor = VDStyle.card.cgColor
+        layer?.borderWidth = 1
+        layer?.borderColor = VDStyle.line.cgColor
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = VDStyle.ok.cgColor
+        dot.layer?.cornerRadius = 3
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
+        label.textColor = VDStyle.secondary
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.init(250), for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(dot)
         addSubview(label)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 9),
+            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            dot.widthAnchor.constraint(equalToConstant: 6),
+            dot.heightAnchor.constraint(equalToConstant: 6),
+            label.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 7),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
         ])
         toolTip = "Ziel wählen (ziehen verschiebt das Fenster)"
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override func updateLayer() {
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -188,10 +255,99 @@ final class ChipView: NSView {
     }
 }
 
-/// A button that reports press and release, for push-to-talk.
-final class HoldButton: NSButton {
+/// A borderless button with its own round (or rounded) background: a flat
+/// fill or a gradient, with the symbol drawn on top by the cell.
+class RoundButton: NSButton {
+    var diameter: CGFloat { didSet { invalidateIntrinsicContentSize() } }
+    /// nil: no corner rounding of a circle, use `cornerRadius`.
+    var cornerRadius: CGFloat?
+    var fill: NSColor? { didSet { needsDisplay = true } }
+    var gradient: [NSColor]? { didSet { needsDisplay = true } }
+
+    init(diameter: CGFloat) {
+        self.diameter = diameter
+        super.init(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
+        bezelStyle = .regularSquare
+        isBordered = false
+        imagePosition = .imageOnly
+        imageScaling = .scaleNone
+        setButtonType(.momentaryChange)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: diameter, height: diameter) }
+    // No bezel padding: the frame is exactly the circle.
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(
+            roundedRect: bounds, xRadius: cornerRadius ?? bounds.height / 2, yRadius: cornerRadius ?? bounds.height / 2)
+        if let gradient, let g = NSGradient(colors: gradient) {
+            g.draw(in: path, angle: -45)
+        } else if let fill {
+            fill.setFill()
+            path.fill()
+        }
+        super.draw(dirtyRect)
+    }
+}
+
+/// A button that reports press and release, for push-to-talk. Coral gradient
+/// and a soft pulsing ring while recording, neutral otherwise.
+final class HoldButton: RoundButton {
     var onDown: (() -> Void)?
     var onUp: ((_ heldFor: TimeInterval) -> Void)?
+
+    private let ring = CAShapeLayer()
+
+    init() {
+        super.init(diameter: 34)
+        wantsLayer = true
+        ring.fillColor = nil
+        ring.strokeColor = VDStyle.recording.withAlphaComponent(0.55).cgColor
+        ring.lineWidth = 2
+        ring.opacity = 0
+        layer?.addSublayer(ring)
+        fill = VDStyle.control
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    var recording = false {
+        didSet {
+            if recording { gradient = VDStyle.micGradient; fill = nil } else { gradient = nil; fill = VDStyle.control }
+            setPulsing(recording)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        ring.frame = bounds
+        ring.path = CGPath(ellipseIn: bounds.insetBy(dx: 1, dy: 1), transform: nil)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        setPulsing(recording && window != nil)
+    }
+
+    private func setPulsing(_ on: Bool) {
+        ring.removeAllAnimations()
+        guard on, window != nil else { ring.opacity = 0; return }
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 1.0
+        scale.toValue = 1.45
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.9
+        fade.toValue = 0.0
+        let group = CAAnimationGroup()
+        group.animations = [scale, fade]
+        group.duration = 1.8
+        group.repeatCount = .infinity
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        ring.add(group, forKey: "pulse")
+    }
 
     override func mouseDown(with event: NSEvent) {
         let start = ProcessInfo.processInfo.systemUptime
@@ -205,36 +361,19 @@ final class HoldButton: NSButton {
     }
 }
 
-/// A small live waveform: the last few input levels as bars.
-final class WaveformView: NSView {
-    private var levels = [CGFloat](repeating: 0, count: 14)
-    var active = false {
-        didSet {
-            if !active { levels = levels.map { _ in 0 } }
-            needsDisplay = true
-        }
+/// A one-pixel line.
+final class HairlineView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = VDStyle.line.cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 1).isActive = true
     }
 
-    func push(_ level: Float) {
-        levels.removeFirst()
-        levels.append(CGFloat(min(max(level, 0), 1)))
-        needsDisplay = true
-    }
-
-    override var intrinsicContentSize: NSSize { NSSize(width: 46, height: 18) }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let barWidth: CGFloat = 2
-        let gap = (bounds.width - barWidth * CGFloat(levels.count)) / CGFloat(levels.count - 1)
-        let color = active ? NSColor.systemRed : NSColor.tertiaryLabelColor
-        color.setFill()
-        for (i, level) in levels.enumerated() {
-            let h = max(2, bounds.height * (active ? max(level, 0.08) : 0.08))
-            let x = CGFloat(i) * (barWidth + gap)
-            let r = NSRect(x: x, y: (bounds.height - h) / 2, width: barWidth, height: h)
-            NSBezierPath(roundedRect: r, xRadius: 1, yRadius: 1).fill()
-        }
-    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
 /// One attachment thumbnail with an ✕.
@@ -256,20 +395,22 @@ final class ThumbnailView: NSView {
 
     init(image: NSImage?, title: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: 52, height: 52))
-        let imageView = NSImageView(frame: NSRect(x: 0, y: 0, width: 48, height: 48))
+        let imageView = NSImageView(frame: NSRect(x: 0, y: 0, width: 46, height: 46))
         imageView.image = image ?? NSImage(systemSymbolName: "doc", accessibilityDescription: title)
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.wantsLayer = true
-        imageView.layer?.cornerRadius = 6
+        imageView.layer?.cornerRadius = 10
         imageView.layer?.masksToBounds = true
+        imageView.layer?.borderWidth = 1
+        imageView.layer?.borderColor = VDStyle.line.cgColor
         imageView.toolTip = title
         addSubview(imageView)
 
-        let remove = NSButton(frame: NSRect(x: 34, y: 34, width: 18, height: 18))
-        remove.bezelStyle = .circular
-        remove.isBordered = false
-        remove.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Entfernen")
-        remove.contentTintColor = .secondaryLabelColor
+        let remove = RoundButton(diameter: 16)
+        remove.frame = NSRect(x: 36, y: 36, width: 16, height: 16)
+        remove.fill = NSColor(srgbRed: 0x3A / 255, green: 0x3A / 255, blue: 0x44 / 255, alpha: 1)
+        remove.image = Symbols.image("xmark", "Entfernen", size: 8, weight: .bold)
+        remove.contentTintColor = NSColor(white: 0.87, alpha: 1)
         remove.target = self
         remove.action = #selector(removeTapped)
         addSubview(remove)
@@ -286,8 +427,9 @@ final class ThumbnailView: NSView {
 }
 
 enum Symbols {
-    static func image(_ name: String, _ description: String, size: CGFloat = 15) -> NSImage? {
+    static func image(_ name: String, _ description: String, size: CGFloat = 15,
+                      weight: NSFont.Weight = .medium) -> NSImage? {
         NSImage(systemSymbolName: name, accessibilityDescription: description)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
+            .withSymbolConfiguration(.init(pointSize: size, weight: weight))
     }
 }

@@ -59,16 +59,20 @@ enum OrcaFixtures {
           {
             "orcaSessionId": "sess-bbb",
             "kind": "chat",
+            "agent": "pi",
             "state": "done",
             "workspace": "globex",
+            "repo": null,
             "title": "Project Lead · Globex Billing",
             "updatedAt": 1767000500000
           },
           {
             "orcaSessionId": "sess-ccc",
             "kind": "chat",
+            "agent": "codex",
             "state": "done",
             "workspace": "globex",
+            "repo": "globex-billing",
             "title": "Fix login timeout",
             "updatedAt": 1767000900000
           },

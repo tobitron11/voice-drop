@@ -39,4 +39,28 @@ import Testing
     func rejectsBadSpecs(spec: String, expected: Hotkey.ParseError) {
         #expect(throws: expected) { try Hotkey.parse(spec) }
     }
+
+    @Test func keyCapsForTheDefault() {
+        #expect(Hotkey.default.keyCaps(keyLabel: nil) == ["⌃", "⌥", "Space"])
+    }
+
+    @Test func keyCapsUseTheLayoutLabel() throws {
+        let h = try Hotkey.parse("cmd+y")
+        #expect(h.keyCaps(keyLabel: "z") == ["⌘", "Z"])
+    }
+
+    @Test func keyCapsModifierOrder() throws {
+        let h = try Hotkey.parse("cmd+shift+ctrl+k")
+        #expect(h.keyCaps(keyLabel: nil) == ["⌃", "⇧", "⌘", "K"])
+    }
+
+    @Test func keyCapsForNamedKeys() throws {
+        #expect(try Hotkey.parse("shift+f5").keyCaps(keyLabel: nil) == ["⇧", "F5"])
+        #expect(try Hotkey.parse("ctrl+escape").keyCaps(keyLabel: nil) == ["⌃", "Esc"])
+        #expect(try Hotkey.parse("ctrl+esc").keyCaps(keyLabel: nil) == ["⌃", "Esc"])
+    }
+
+    @Test func displayMatchesCapsJoined() {
+        #expect(Hotkey.default.display(keyLabel: nil) == Hotkey.default.keyCaps(keyLabel: nil).joined())
+    }
 }

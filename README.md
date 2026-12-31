@@ -4,7 +4,9 @@ A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey
 
 ## What it does
 
-- Runs as a background agent (no Dock icon). The waveform icon opens a short menu: the Orca status (only when Orca can't be reached), the hotkey, **Send to** (quick switch, see below), **Einstellungen…** and Quit. Everything else is in the settings window (see **Settings window** below).
+- Runs as a background agent (no Dock icon), all in dark glass whatever the system appearance. The menu bar icon is a drop with three voice bars: plain when idle, a filled coral drop with moving bars while audio is being recorded, with an amber "!" when Orca can't be reached.
+- A click on the icon opens a popover: the status (Bereit, Nimmt auf, Orca läuft nicht with **Neu prüfen**), the hotkey as key caps, and three rows that each open a menu: **Senden an** (bots, Project Leads, "Weitere…"), **Erkennung** (engine and language) and **Mikrofon**. Then **Einstellungen…** (⌘,) and **Beenden** (⌘Q); Esc closes it. Opening it brings Voice Drop forward; closing it gives the focus back to the app you were in.
+
 One hotkey (default **Control+Option+Space**), two modes:
 
 - **Hold** it (0.3 s or longer): Quick Mode. Speak, let go, it is sent.
@@ -12,29 +14,30 @@ One hotkey (default **Control+Option+Space**), two modes:
 
 Quick Mode:
 
-- While you hold, a small pill appears below the menu bar: `● Hört zu…` with a level meter. It never takes focus from the app you are in.
+- Once you have held it for 0.3 s, a pill appears below the menu bar: a pulsing dot, `Hört zu`, a live waveform and an `esc` key cap (`abbrechen`). A tap that opens the panel never shows it. It never takes focus from the app you are in.
 - **Esc cancels** while you hold the hotkey and during the short wait after you let go (until the text is sent). The pill says `Abgebrochen`; nothing is sent. Press the hotkey again to start over. Esc belongs to Voice Drop only during that time, with or without the hotkey's modifiers still held; the rest of the time other apps keep it.
 - Let go: Voice Drop waits up to 3 s (12 s with a local speech model, whose first use can take a few seconds) for the final text, then calls the inbox. The pill shows:
-  - `✓ An <destination>` for 1.5 s, then fades out
+  - `Verarbeite…` with a spinner (Esc still cancels), then `Sende…`
+  - `✓ An <destination>` with a green check for 1.5 s, then fades out
   - `Nichts verstanden` when no text came out
   - `✗ …` with a short reason on an error: the inbox script's own line (for example `✗ Orca läuft nicht`), or `✗ Inbox Fehler (<code>)`
 
 ### Normal Mode
 
-A tap opens a slim, rounded, translucent panel in the upper third of the screen the pointer is on (light or dark like the system). It takes the keyboard focus and gives it back to the app you came from when it closes.
+A tap opens a slim, rounded dark-glass panel in the upper third of the screen the pointer is on. It takes the keyboard focus and gives it back to the app you came from when it closes.
 
 Top to bottom:
 
-1. A destination chip, `→ Chief of Staff`, and a small ✕ at the right that closes the panel like Esc. A click on the chip opens the same destination list as the menu; a choice there is the same setting.
+1. A destination chip (green dot + `Chief of Staff`) and a small round ✕ at the right that closes the panel like Esc. A click on the chip opens the same destination list as the popover; a choice there is the same setting.
 2. Attachment thumbnails, each with an ✕ to remove it (only when there are any). A click on a thumbnail opens a larger view (images and PDF); close it with its ✕, Esc or a click on the image.
 3. A text field that starts at one line and grows to about six.
-4. Mic button with a live waveform, a lock toggle, `+` for a file, and the send button.
+4. A round mic button (coral and pulsing while it records), the waveform across the panel, a lock toggle, `+` for a file, and the round send button.
 
 Speaking:
 
 - Recording starts as soon as the panel opens, no click needed. It keeps recording until you send or close. A click on the mic pauses and resumes; the moving waveform shows that it is recording.
 - The lock toggle (next to the mic) switches to push-to-talk instead: nothing records until you hold the mic button or hold the hotkey while the panel is open, and let go to stop. The choice is remembered (`micPushToTalk`; absent means recording on open. An old `micLocked` value from earlier versions is ignored).
-- Text streams into the field as you speak, in the language and from the microphone chosen in the menu, on-device only. You can type and edit at any time; new speech goes on at the cursor.
+- Text streams into the field as you speak, in the language and from the microphone chosen in the popover or settings, on-device only. You can type and edit at any time; new speech goes on at the cursor.
 
 Keys:
 
@@ -57,16 +60,16 @@ The panel can be dragged by its background or the chip. Its spot is remembered p
 
 ### Send to
 
-The submenu is rebuilt each time the menu opens. It asks the local Orca CLI (`/Applications/Orca.app/Contents/Resources/bin/orca`), off the main thread, with a 5 s timeout:
+The popover row, the panel chip and the settings page all show the same list, refreshed each time one of them opens. It asks the local Orca CLI (`/Applications/Orca.app/Contents/Resources/bin/orca`), off the main thread, with a 5 s timeout:
 
 - the bots from `orca bot list --json`, shown as `bot:<name>`
 - the chats whose title starts with `Project Lead · ` from `orca agent list --json`
-- **Other chats…**: a small picker with every chat that has a title, newest first
+- **Weitere…**: opens **Senden an** in the settings window, with every titled chat, a search field and a badge per chat (BOT, Claude, Pi, Codex, …)
 
 The default is `bot:Chief of Staff`. The choice is stored in `defaults` as `destination` (the address, `bot:<name>` or `orca_session_id:<id>`) and `destinationLabel`.
 
-- If the stored destination no longer exists, drops go to the Chief of Staff, and the submenu says so.
-- If Orca can't be reached, the submenu shows `Orca läuft nicht` and the stored choice stays as it is.
+- If the stored destination no longer exists, drops go to the Chief of Staff, and the popover and settings say so.
+- If Orca can't be reached, the popover shows `Orca läuft nicht` and the stored choice stays as it is.
 - Before a drop to anything but the Chief of Staff, Voice Drop checks the destination with Orca the same way.
 
 The inbox call is always `inbox --to <address> <text>`, the Chief of Staff included.
@@ -81,9 +84,18 @@ The inbox call is always `inbox --to <address> <text>`, the Chief of Staff inclu
 
 ## Settings window
 
-**Einstellungen…** (⌘, in the menu) opens a window with: the hotkey (**Ändern…**), **Senden an**, **Mikrofon**, **Sprache**, **Spracherkennung**, the two permissions, **Menüleisten-Symbol anzeigen** and **Beenden**. Every control writes the same `defaults` keys as before. With the icon switched off (`defaults write local.voicedrop showMenuBarIcon -bool false`) there is no status item and no Dock icon; open the app again (`open -a "Voice Drop"`, Spotlight) to get the window back.
+**Einstellungen…** (in the popover, ⌘,) opens a window with a sidebar. Every control writes the same `defaults` keys as before:
 
-When Orca can't be reached, Voice Drop says so: a banner in the window (with **Neu prüfen**), the first menu line, a warning variant of the icon, the `✗` pill on a failed drop, and, with the icon hidden, one pill at launch. `Orca läuft nicht` means the CLI is there but the app or its runtime doesn't answer; `Orca nicht gefunden` means the CLI path isn't an executable. Dictation keeps working; only sending needs Orca.
+- **Allgemein**: the hotkey (**Ändern…**), the menu bar icon (`showMenuBarIcon`), and the two permissions with a button when one is missing. Speech recognition is only needed for Apple's recognizer.
+- **Aufnahme**: the microphone (`inputDeviceUID`), what the panel does on open (**Sofort aufnehmen** / **Halten zum Sprechen**, `micPushToTalk`, the same as the lock in the panel; a change applies to the next panel), and a note that Esc cancels in Quick Mode.
+- **Erkennung**: the speech engine with a status per engine (Live, Bereit, Geladen, Nicht geladen) and the language (`speechEngine`, `language`).
+- **Senden an**: Orca's status with **Neu prüfen**, a search field (title, workspace and repo; case and accents don't matter), and every destination grouped as Bots, Project Leads and Weitere Chats (`destination`, `destinationLabel`).
+- **Darstellung**: how see-through the panel is (0–70 %, `panelTransparency`) with a live preview.
+- **Über**: version, privacy, the bundled licenses, the error log, and **Sprachprotokoll (Fehlersuche)** (`debugSpeech`): writes what the recognizer reports and what Voice Drop made of it to `~/Library/Logs/VoiceDrop-speech.log` (mode 600). It contains what you said; it stays on this Mac.
+
+With the icon switched off (`defaults write local.voicedrop showMenuBarIcon -bool false`) there is no status item and no Dock icon; open the app again (`open -a "Voice Drop"`, Spotlight) to get the window back; **Voice Drop beenden** is at the bottom of its sidebar.
+
+When Orca can't be reached, Voice Drop says so: the popover's status and alert row, the card on **Senden an**, the amber badge on the icon, the `✗` pill on a failed drop, and, with the icon hidden, one pill at launch. `Orca läuft nicht` means the CLI is there but the app or its runtime doesn't answer; `Orca nicht gefunden` means the CLI path isn't an executable. Dictation keeps working; only sending needs Orca.
 
 ## Speech engines
 
@@ -113,7 +125,7 @@ make install       # copies it to ~/Applications and prints the login-item steps
 Layout:
 
 - `Sources/VoiceDropCore`: pure logic with tests. Hotkey parsing, the send decision (hold time, empty text), the inbox command and its runner, Orca JSON parsing and the destination fallback, the input device and language choice, Normal Mode (message body, attachment files, mic lock, panel placement), the drop state machine, the log line format.
-- `Sources/VoiceDrop`: the app. Carbon hotkey, Core Audio device list, AVAudioEngine plus Speech, the HUD panel, the Normal Mode panel, the menu.
+- `Sources/VoiceDrop`: the app. Carbon hotkey, Core Audio device list, AVAudioEngine plus Speech, the Quick Mode pill, the Normal Mode panel, the status icon, and the popover and settings window (SwiftUI, hosted in AppKit).
 - `Resources/Info.plist`: bundle id `local.voicedrop`, `LSUIElement`, German permission texts.
 
 Don't start it with `swift run`. Microphone and speech access need the app bundle and its Info.plist.
@@ -125,13 +137,13 @@ make install
 open ~/Applications/Voice\ Drop.app
 ```
 
-If Voice Drop is already running, quit it from the menu before you open the new build.
+If Voice Drop is already running, quit it (popover → **Beenden**) before you open the new build.
 
 To start it at login: System Settings > General > Login Items > Open at Login > `+` > Voice Drop. `make install` prints the same steps and a one-line `osascript` alternative.
 
 ## First run
 
-1. Open the app. macOS asks for **Speech Recognition** and **Microphone** access. Allow both. If you missed a prompt, open the menu-bar icon: a line that isn't "allowed" opens the right pane in System Settings.
+1. Open the app. macOS asks for **Speech Recognition** and **Microphone** access. Allow both. If you missed a prompt, open **Einstellungen… → Allgemein**: a permission that isn't allowed has a button that asks again or opens the right pane in System Settings.
 2. On-device recognition needs the speech model for the language. If the Language line says `not available on-device`, go to System Settings > Keyboard > Dictation, turn Dictation on, add the language (German (Deutschland) or English (US)) and let it download. Then quit and reopen Voice Drop.
 3. Check that the inbox works on its own: `~/fde-workspace/bin/inbox` needs an automation id (`FDE_INBOX_AUTOMATION` or `~/.fde-workspace/inbox-automation-id`). Without one it saves the note but exits 1, and the pill shows `✗ Inbox Fehler (1)`.
 4. Hold the hotkey, say a sentence, let go.
@@ -145,7 +157,7 @@ tccutil reset SpeechRecognition local.voicedrop
 
 ## Settings
 
-All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; the panel writes `micPushToTalk` and `panelOrigin`; the settings window writes `panelTransparency` (0 to 0.7, the **Transparenz** slider: how see-through the panel's background is; text stays sharp; applies the next time the panel opens). You can also set them by hand.
+All settings live in the `local.voicedrop` defaults domain. The popover and the settings window write `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName`, `language`, `speechEngine`, `micPushToTalk`, `showMenuBarIcon`, `panelTransparency` (0 to 0.7: how see-through the panel's background is; text stays sharp; applies the next time the panel opens) and `debugSpeech`; the panel writes `micPushToTalk` and `panelOrigin`. You can also set them by hand.
 
 Hotkey (default `ctrl+opt+space`). The easy way is the menu item **Hotkey: … – Ändern…**. It opens a small window that records the next key combination you press in that window (a local key monitor, so no extra permission). It needs ⌘, ⌃ or ⌥, and refuses well-known system shortcuts such as ⌘Q, ⌘W, ⌘Tab and ⌘Space. **Übernehmen** saves it and switches at once. If another app already owns the combination, the old hotkey stays and the window says so. While the window is open, the old hotkey is paused, so you can record it again. Escape cancels.
 

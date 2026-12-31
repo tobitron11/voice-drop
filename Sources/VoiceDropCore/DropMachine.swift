@@ -193,29 +193,26 @@ public struct DropMachine: Equatable, Sendable {
         return [.dismissAfter(seconds: seconds, token: timerToken)]
     }
 
-    // MARK: - What the HUD shows
+    // MARK: - What the Quick Mode pill shows
 
-    public enum HUDStyle: Equatable, Sendable {
-        case listening, working, success, neutral, error
+    public enum HUDKind: Equatable, Sendable {
+        case listening, transcribing, sending
+        case sent(String)
+        case nothingUnderstood, cancelled
+        case error(String)
     }
 
-    public struct HUD: Equatable, Sendable {
-        public let text: String
-        public let style: HUDStyle
-        public var showsLevel: Bool { style == .listening }
-    }
-
-    /// nil means the HUD is hidden.
-    public var hud: HUD? {
+    /// nil when no pill is shown: idle, Normal Mode, listening before the hold is confirmed.
+    public var hudKind: HUDKind? {
         switch state {
         case .idle, .normalMode: return nil
-        case .listening: return holdConfirmed ? HUD(text: "● Hört zu…  ·  Esc: abbrechen", style: .listening) : nil
-        case .transcribing: return HUD(text: "… Verarbeite  ·  Esc: abbrechen", style: .working)
-        case .sending: return HUD(text: "… Verarbeite", style: .working)
-        case .done(.sent(let label)): return HUD(text: "✓ An \(label)", style: .success)
-        case .done(.nothingUnderstood): return HUD(text: "Nichts verstanden", style: .neutral)
-        case .done(.error(let message)): return HUD(text: "✗ \(message)", style: .error)
-        case .done(.cancelled): return HUD(text: "Abgebrochen", style: .neutral)
+        case .listening: return holdConfirmed ? .listening : nil
+        case .transcribing: return .transcribing
+        case .sending: return .sending
+        case .done(.sent(let label)): return .sent(label)
+        case .done(.nothingUnderstood): return .nothingUnderstood
+        case .done(.error(let message)): return .error(message)
+        case .done(.cancelled): return .cancelled
         }
     }
 }

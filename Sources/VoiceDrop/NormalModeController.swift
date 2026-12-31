@@ -20,6 +20,11 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         var send: (DropMachine.InboxText, @escaping @MainActor (Result<String, SendFailure>) -> Void) -> Void
         /// The panel is gone. `sentTo` is the label when it sent.
         var closed: (_ sentTo: String?) -> Void
+        /// Audio is being captured (mic on and the stream running) or not. Paused
+        /// and push-to-talk idle are false. Called only when the value changes.
+        var recordingChanged: (Bool) -> Void
+        /// A setting the panel writes (the lock) changed.
+        var preferencesChanged: () -> Void
     }
 
     private struct Attachment {
@@ -39,7 +44,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     /// The window's content: the blurred background underneath, the controls on top.
     private let root = PanelRoot()
     private let background = PanelBackground()
-    private let closeButton = NSButton()
+    private let closeButton = RoundButton(diameter: 22)
     private var preview: AttachmentPreview?
     private let dropView = DropView()
     private let chip = ChipView()
@@ -49,10 +54,10 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private var textHeight: NSLayoutConstraint!
     private let message = NSTextField(wrappingLabelWithString: "")
     private let micButton = HoldButton()
-    private let lockButton = NSButton()
-    private let waveform = WaveformView()
-    private let plusButton = NSButton()
-    private let sendButton = NSButton()
+    private let lockButton = RoundButton(diameter: 26)
+    private let waveform = CapsuleWaveformView(barCount: 44)
+    private let plusButton = RoundButton(diameter: 26)
+    private let sendButton = RoundButton(diameter: 34)
 
     // State
     private var attachments: [Attachment] = []
@@ -62,6 +67,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private var escArmed = false
     private var escToken = 0
     private var settingFrame = false
+    private var reportedRecording = false
 
     // Where speech goes: the current request's text sits at anchor..<anchor+inserted (UTF-16).
     private var anchor = 0
@@ -71,6 +77,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private var applyingSpeech = false
 
     private let width: CGFloat = 560
+    private var inner: CGFloat { width - 32 }
 
     init(hooks: Hooks) {
         self.hooks = hooks
@@ -82,11 +89,15 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     // MARK: Open and close
 
-    func open() {
-        previousApp = NSWorkspace.shared.frontmostApplication
-        chip.title = "→ " + hooks.destinationLabel()
+    /// `returningTo`: the app to give the focus back to, when the frontmost app
+    /// right now is Voice Drop itself (opened from the popover).
+    func open(returningTo app: NSRunningApplication? = nil) {
+        let front = NSWorkspace.shared.frontmostApplication
+        previousApp = front == NSRunningApplication.current ? (app ?? front) : front
+        chip.title = hooks.destinationLabel()
         background.alphaValue = PanelAppearance.opacity(transparency: hooks.transparency())
         updateMicUI()
+        updateSendUI()
         updateTextHeight(resize: false)
         place()
         panel.makeKeyAndOrderFront(nil)
@@ -100,7 +111,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     }
 
     func destinationChanged() {
-        chip.title = "→ " + hooks.destinationLabel()
+        chip.title = hooks.destinationLabel()
         resizeKeepingTop()
     }
 
@@ -110,6 +121,8 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         preview?.close()
         _ = mic.close()
         stream.cancel()
+        updateMicUI()  // stops the waveform's display link and the mic pulse
+        reportRecording()
         if label == nil {
             // Discarded: files written for a failed send go too.
             for path in attachments.compactMap(\.writtenPath) { unlink(path) }
@@ -146,11 +159,13 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         updateMicUI()
         sending = true
         sendButton.isEnabled = false
+        updateSendUI()
         showMessage("Sende…", error: false)
         hooks.send(DropMachine.InboxText(body)) { [weak self] result in
             guard let self else { return }
             self.sending = false
             self.sendButton.isEnabled = true
+            self.updateSendUI()
             switch result {
             case .success(let label):
                 self.close(sentTo: label)
@@ -239,6 +254,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     private func add(_ item: AttachmentStore.Item, title: String) {
         attachments.append(Attachment(item: item, thumbnail: NSImage(data: item.data), title: title, writtenPath: nil))
+        updateSendUI()
         escArmed = false
         hideMessage()
         rebuildThumbnails()
@@ -248,6 +264,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         guard attachments.indices.contains(index) else { return }
         if let path = attachments[index].writtenPath { unlink(path) }
         attachments.remove(at: index)
+        updateSendUI()
         rebuildThumbnails()
     }
 
@@ -335,28 +352,48 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     }
 
     @objc private func toggleLock() {
+        var next = mic
+        _ = next.toggleLock()
+        defaults.set(!next.locked, forKey: PanelMic.defaultsKey)  // saved before anything is reported
         apply(mic.toggleLock())
-        defaults.set(!mic.locked, forKey: PanelMic.defaultsKey)
+        hooks.preferencesChanged()
         panel.makeFirstResponder(textView)
     }
 
     private func updateMicUI() {
         let recording = mic.isRecording && stream.isRunning
         let symbol = mic.locked && mic.paused ? "mic.slash" : (recording ? "mic.fill" : "mic")
-        micButton.image = Symbols.image(symbol, "Mikrofon")
-        micButton.contentTintColor = recording ? .systemRed : .secondaryLabelColor
+        micButton.image = Symbols.image(symbol, "Mikrofon", size: 16)
+        micButton.contentTintColor = recording ? .white : VDStyle.secondary
+        micButton.recording = recording
         micButton.toolTip = mic.locked ? "Klicken: Pause oder weiter" : "Halten zum Sprechen (oder den Hotkey halten)"
-        lockButton.image = Symbols.image(mic.locked ? "lock.fill" : "lock.open", "Mikrofon sperren", size: 12)
-        lockButton.contentTintColor = mic.locked ? .controlAccentColor : .tertiaryLabelColor
+        lockButton.image = Symbols.image(mic.locked ? "lock.fill" : "lock.open", "Mikrofon sperren", size: 13)
+        lockButton.contentTintColor = mic.locked ? VDStyle.accent : VDStyle.secondary
         lockButton.toolTip = mic.locked ? "Gesperrt: nimmt dauerhaft auf. Klicken zum Entsperren." : "Sperren: dauerhaft aufnehmen"
         waveform.active = recording
         textView.placeholder = mic.locked || recording ? "Sprechen oder tippen…" : "Tippen, oder Mikrofon halten zum Sprechen…"
         textView.needsDisplay = true
+        reportRecording()
+    }
+
+    /// Tells the app when audio capture starts or stops (for the status icon).
+    private func reportRecording() {
+        let recording = mic.isRecording && stream.isRunning
+        guard recording != reportedRecording else { return }
+        reportedRecording = recording
+        hooks.recordingChanged(recording)
+    }
+
+    /// The send button is dimmed while there is nothing to send or it is sending.
+    private func updateSendUI() {
+        let empty = textView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
+        sendButton.alphaValue = empty || sending ? 0.45 : 1
     }
 
     /// The app is quitting: stop listening and release the recognizer.
     func shutdownSpeech() {
         stream.cancel()
+        reportRecording()
     }
 
     private func wireStream() {
@@ -403,6 +440,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         applyingSpeech = true
         storage.replaceCharacters(in: old, with: NSAttributedString(string: piece, attributes: textView.typingAttributes))
         applyingSpeech = false
+        updateSendUI()
         inserted = (piece as NSString).length
         if cursorWasInPiece {
             textView.setSelectedRange(NSRange(location: anchor + inserted, length: 0))
@@ -423,6 +461,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
             stream.restartRequest()
         }
         escArmed = false
+        updateSendUI()
         if !sending { hideMessage() }
         updateTextHeight(resize: true)
     }
@@ -431,10 +470,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     private func buildViews() {
         panel.delegate = self
-        background.material = .popover
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = Self.roundedMask(radius: 16)
+        VDStyle.makeDark(panel)
         root.addSubview(background)
         background.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -450,10 +486,9 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         dropView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(dropView)
 
-        closeButton.bezelStyle = .regularSquare
-        closeButton.isBordered = false
-        closeButton.image = Symbols.image("xmark", "Schließen", size: 11)
-        closeButton.contentTintColor = .tertiaryLabelColor
+        closeButton.fill = VDStyle.card
+        closeButton.image = Symbols.image("xmark", "Schließen", size: 10, weight: .semibold)
+        closeButton.contentTintColor = VDStyle.secondary
         closeButton.toolTip = "Schließen (Esc)"
         closeButton.target = self
         closeButton.action = #selector(closeTapped)
@@ -464,39 +499,40 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         thumbs.spacing = 8
         thumbs.isHidden = true
 
+        let bodyFont = NSFont.systemFont(ofSize: 16)
         textView.inputDelegate = self
         textView.delegate = self
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
-        textView.font = .systemFont(ofSize: 15)
-        textView.textColor = .labelColor
+        textView.font = bodyFont
+        textView.textColor = VDStyle.text
+        textView.insertionPointColor = VDStyle.accent
+        textView.selectedTextAttributes = [.backgroundColor: VDStyle.accent.withAlphaComponent(0.4)]
         textView.drawsBackground = false
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.textContainerInset = NSSize(width: 0, height: 4)
-        textView.frame = NSRect(x: 0, y: 0, width: width - 28, height: 26)
+        textView.textContainer?.lineFragmentPadding = 2
+        textView.frame = NSRect(x: 0, y: 0, width: 0, height: 28)  // the scroll view sizes the width
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
-        textView.typingAttributes = [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.labelColor]
+        textView.typingAttributes = [.font: bodyFont, .foregroundColor: VDStyle.text]
         textView.registerForDraggedTypes([.fileURL] + Self.imageTypes)
         scroll.documentView = textView
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-        textHeight = scroll.heightAnchor.constraint(equalToConstant: 26)
+        textHeight = scroll.heightAnchor.constraint(equalToConstant: 28)
         textHeight.isActive = true
 
         message.font = .systemFont(ofSize: 11)
         message.isHidden = true
 
-        micButton.bezelStyle = .regularSquare
-        micButton.isBordered = false
-        micButton.setButtonType(.momentaryChange)
         micButton.onDown = { [weak self] in
             guard let self else { return }
             self.apply(self.mic.beginHold(.button))
@@ -511,39 +547,48 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         for (button, symbol, action, tip) in [
             (lockButton, "lock.open", #selector(toggleLock), "Sperren"),
             (plusButton, "plus", #selector(pickFiles), "Bild oder PDF anhängen"),
-            (sendButton, "arrow.up.circle.fill", #selector(sendTapped), "Senden (Enter)"),
+            (sendButton, "arrow.up", #selector(sendTapped), "Senden (Enter)"),
         ] {
-            button.bezelStyle = .regularSquare
-            button.isBordered = false
-            button.image = Symbols.image(symbol, tip)
+            button.image = Symbols.image(symbol, tip, size: 13)
             button.target = self
             button.action = action
             button.toolTip = tip
         }
-        sendButton.image = Symbols.image("arrow.up.circle.fill", "Senden", size: 20)
-        sendButton.contentTintColor = .controlAccentColor
-        plusButton.contentTintColor = .secondaryLabelColor
+        lockButton.cornerRadius = 8
+        plusButton.cornerRadius = 8
+        sendButton.image = Symbols.image("arrow.up", "Senden", size: 15, weight: .bold)
+        sendButton.fill = VDStyle.accent
+        sendButton.contentTintColor = .white
+        plusButton.image = Symbols.image("plus", "Bild oder PDF anhängen", size: 14)
+        plusButton.contentTintColor = VDStyle.secondary
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let row = NSStackView(views: [micButton, waveform, lockButton, plusButton, spacer, sendButton])
+        waveform.setContentHuggingPriority(.init(1), for: .horizontal)
+        waveform.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        waveform.translatesAutoresizingMaskIntoConstraints = false
+        waveform.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        let row = NSStackView(views: [micButton, waveform, lockButton, plusButton, sendButton])
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = 10
+        row.setCustomSpacing(6, after: lockButton)
+        row.setCustomSpacing(8, after: plusButton)
 
         let chipFiller = NSView()
         chipFiller.setContentHuggingPriority(.init(1), for: .horizontal)
         let chipRow = NSStackView(views: [chip, chipFiller, closeButton])
         chipRow.orientation = .horizontal
+        chip.setContentCompressionResistancePriority(.init(250), for: .horizontal)
 
-        let stack = NSStackView(views: [chipRow, thumbs, scroll, message, row])
+        let divider = HairlineView()
+        let stack = NSStackView(views: [chipRow, thumbs, scroll, message, divider, row])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 10, right: 14)
+        stack.setCustomSpacing(10, after: message)
+        stack.setCustomSpacing(10, after: divider)
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 12, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
         dropView.addSubview(stack)
 
-        let inner = width - 28
         NSLayoutConstraint.activate([
             dropView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             dropView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -557,6 +602,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
             chipRow.widthAnchor.constraint(equalToConstant: inner),
             scroll.widthAnchor.constraint(equalToConstant: inner),
             message.widthAnchor.constraint(equalToConstant: inner),
+            divider.widthAnchor.constraint(equalToConstant: inner),
             row.widthAnchor.constraint(equalToConstant: inner),
         ])
         message.preferredMaxLayoutWidth = inner
@@ -569,7 +615,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     private func showMessage(_ text: String, error: Bool) {
         message.stringValue = text
-        message.textColor = error ? .systemRed : .secondaryLabelColor
+        message.textColor = error ? VDStyle.recording : VDStyle.secondary
         message.isHidden = false
         resizeKeepingTop()
     }
@@ -584,7 +630,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private func updateTextHeight(resize: Bool) {
         guard let layout = textView.layoutManager, let container = textView.textContainer else { return }
         layout.ensureLayout(for: container)
-        let font = textView.font ?? .systemFont(ofSize: 15)
+        let font = textView.font ?? .systemFont(ofSize: 16)
         let line = layout.defaultLineHeight(for: font)
         let insets = textView.textContainerInset.height * 2
         let used = layout.usedRect(for: container).height
@@ -637,17 +683,5 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         var all = defaults.dictionary(forKey: PanelPlacement.defaultsKey) as? [String: String] ?? [:]
         all[Self.screenID(screen)] = PanelPlacement.encode(.init(x: panel.frame.minX, y: panel.frame.maxY))
         defaults.set(all, forKey: PanelPlacement.defaultsKey)
-    }
-
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
     }
 }
