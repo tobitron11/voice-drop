@@ -142,6 +142,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for effect in effects { run(effect) }
         updateEscapeKeys()
         if launchNoticePending { showLaunchNoticeIfDue() }
+        refreshStatusState()
         if let text = pendingEnginePill, case .idle = machine.state {
             pendingEnginePill = nil
             // Only if Apple is still standing in for the failed model.
@@ -234,6 +235,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.normalMode = nil
                 self.dispatch(.normalModeClosed(sentTo: label))
+            },
+            recordingChanged: { [weak self] recording in
+                self?.panelRecording = recording
+                self?.refreshStatusState()
             }))
         normalMode = controller
         controller.open()
@@ -444,10 +449,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The drop icon, with an amber badge while Orca can't be reached.
     private func updateStatusIcon() {
-        let notice = orcaStatus?.notice
-        statusItemController.state = notice == nil ? .idle : .unreachable
-        statusItemController.toolTip = notice.map { "Voice Drop – \($0)" } ?? "Voice Drop"
+        refreshStatusState()
         rebuildMainMenu()
+    }
+
+    /// Audio is being captured by the panel (mic on, not paused, not push-to-talk idle).
+    private var panelRecording = false
+
+    /// Recording while a drop is listening or the panel captures audio;
+    /// otherwise the Orca-based state.
+    private func refreshStatusState() {
+        let notice = orcaStatus?.notice
+        var listening = false
+        if case .listening = machine.state { listening = true }
+        if listening || panelRecording {
+            statusItemController.state = .recording
+        } else {
+            statusItemController.state = notice == nil ? .idle : .unreachable
+        }
+        statusItemController.toolTip = notice.map { "Voice Drop – \($0)" } ?? "Voice Drop"
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
