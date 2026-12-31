@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreAudio
 @preconcurrency import Speech
 import VoiceDropCore
 
@@ -7,7 +8,10 @@ import VoiceDropCore
 /// fallback: without on-device support for de-DE it refuses.
 @MainActor
 final class Recorder {
-    static let locale = Locale(identifier: "de-DE")
+    /// Recognition language, set from the menu. On-device only either way.
+    var language: SpeechLanguage = .default
+    /// Core Audio UID of the chosen input; nil = system default.
+    var inputDeviceUID: String?
 
     /// Called on the main actor with `.failed(...)` or `.transcript(...)`.
     var onEvent: ((DropMachine.Event) -> Void)?
@@ -45,8 +49,8 @@ final class Recorder {
         }
     }
 
-    static var onDeviceAvailable: Bool {
-        SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition ?? false
+    static func onDeviceAvailable(_ language: SpeechLanguage) -> Bool {
+        SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))?.supportsOnDeviceRecognition ?? false
     }
 
     /// Asks for whatever has not been asked yet. Shows the system prompts.
@@ -80,7 +84,8 @@ final class Recorder {
             return fail("Mikrofon erst erlauben")
         case .denied: return fail("Kein Mikrofonzugriff")
         }
-        guard let recognizer = SFSpeechRecognizer(locale: Recorder.locale), recognizer.supportsOnDeviceRecognition
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.rawValue)),
+              recognizer.supportsOnDeviceRecognition
         else { return fail("Lokale Erkennung nicht verfügbar") }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
@@ -92,6 +97,7 @@ final class Recorder {
 
         engine = AVAudioEngine()
         let input = engine.inputNode
+        selectInputDevice(on: input)
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return fail("Kein Mikrofon") }
 
@@ -188,6 +194,19 @@ final class Recorder {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated { self?.onEvent?(.failed(message)) }
         }
+    }
+
+    /// Points the engine's input at the chosen device. A device that is gone
+    /// (or refuses) leaves the system default in place.
+    private func selectInputDevice(on input: AVAudioInputNode) {
+        let choice = AudioDeviceChoice.resolve(storedUID: inputDeviceUID, available: AudioDevices.inputs())
+        guard let device = choice.device, var id = AudioDevices.deviceID(forUID: device.uid),
+              let unit = input.audioUnit
+        else { return }
+        let status = AudioUnitSetProperty(
+            unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+            &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+        if status != noErr { FileLog.error("input device not selected, using default", code: status) }
     }
 
     private func stopAudio() {

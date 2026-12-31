@@ -10,12 +10,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let recorder = Recorder()
     private let hud = HUDPanel()
     private var statusItem: NSStatusItem?
+    private let defaults = UserDefaults.standard
 
     private var hotkey = Hotkey.default
     private var hotkeyRegistered = false
     private var hotkeySettingInvalid = false
 
-    static let hotkeyDefaultsKey = "hotkey"
+    /// Last answer from Orca. nil until asked, or after it was unreachable.
+    private var directory: OrcaDirectory?
+    private var orcaReachable: Bool?
+    private var loadingDirectory = false
+    private let mainMenu = NSMenu()
+    private let sendToMenu = NSMenu()
+    private let sendToItem = NSMenuItem(title: "Send to", action: nil, keyEquivalent: "")
+
+    enum Keys {
+        static let hotkey = "hotkey"
+        static let destination = "destination"
+        static let destinationLabel = "destinationLabel"
+        static let inputDeviceUID = AudioDeviceChoice.defaultsKey
+        static let inputDeviceName = "inputDeviceName"
+        static let language = SpeechLanguage.defaultsKey
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         loadHotkey()
@@ -25,6 +41,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         recorder.onEvent = { [weak self] event in self?.dispatch(event) }
         recorder.onLevel = { [weak self] level in self?.hud.setLevel(level) }
+        recorder.language = SpeechLanguage.from(stored: defaults.string(forKey: Keys.language))
+        recorder.inputDeviceUID = defaults.string(forKey: Keys.inputDeviceUID)
 
         setUpStatusItem()
         Recorder.requestMissingAccess()
@@ -60,17 +78,41 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: Sending
+
+    private var storedDestination: Destination? {
+        Destination.stored(
+            address: defaults.string(forKey: Keys.destination),
+            label: defaults.string(forKey: Keys.destinationLabel))
+    }
+
+    /// The Chief of Staff goes straight out. Any other destination is checked
+    /// against Orca first: gone means Chief of Staff, Orca down means keep it.
     private func send(_ text: DropMachine.InboxText) {
+        guard let stored = storedDestination, !stored.isChiefOfStaff else {
+            return deliver(text, to: .chiefOfStaff)
+        }
+        refreshDirectory { [weak self] in
+            guard let self else { return }
+            let resolution = DestinationChoice.resolve(stored: stored, directory: self.directory)
+            if case .missing = resolution.notice { FileLog.error("stored destination gone, sent to Chief of Staff") }
+            self.deliver(text, to: resolution.destination)
+        }
+    }
+
+    private func deliver(_ text: DropMachine.InboxText, to destination: Destination) {
         let path = InboxCommand.resolvePath(
             environment: ProcessInfo.processInfo.environment,
-            defaultsValue: UserDefaults.standard.string(forKey: InboxCommand.defaultsKey),
+            defaultsValue: defaults.string(forKey: InboxCommand.defaultsKey),
             home: NSHomeDirectory())
-        InboxRunner.run(InboxCommand(executablePath: path, text: text.value)) { [weak self] result in
+        let command = InboxCommand(executablePath: path, text: text.value, destination: destination)
+        let label = destination.label
+        InboxRunner.run(command) { [weak self] result in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     switch result {
                     case .success:
-                        self?.dispatch(.sendSucceeded)
+                        self?.dispatch(.sendSucceeded(label: label))
                     case .failure(let failure):
                         switch failure {
                         case .exit(let code): FileLog.error("inbox exited with an error", code: code)
@@ -85,10 +127,41 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: Orca
+
+    private var orcaPath: String {
+        OrcaClient.resolvePath(
+            environment: ProcessInfo.processInfo.environment,
+            defaultsValue: defaults.string(forKey: OrcaClient.defaultsKey))
+    }
+
+    /// Asks Orca off the main thread (5 s timeout), then calls `done` on the main actor.
+    private func refreshDirectory(_ done: (@MainActor () -> Void)? = nil) {
+        loadingDirectory = true
+        OrcaClient.fetchDirectory(orcaPath: orcaPath) { [weak self] result in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.loadingDirectory = false
+                    switch result {
+                    case .success(let directory):
+                        self.directory = directory
+                        self.orcaReachable = true
+                    case .failure:
+                        self.directory = nil
+                        self.orcaReachable = false
+                    }
+                    self.rebuildSendToMenu()
+                    done?()
+                }
+            }
+        }
+    }
+
     // MARK: Hotkey setting
 
     private func loadHotkey() {
-        guard let spec = UserDefaults.standard.string(forKey: Self.hotkeyDefaultsKey) else { return }
+        guard let spec = defaults.string(forKey: Keys.hotkey) else { return }
         do {
             hotkey = try Hotkey.parse(spec)
         } catch {
@@ -107,19 +180,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.image = image
             button.toolTip = "Voice Drop"
         }
-        let menu = NSMenu()
-        menu.delegate = self
-        menu.autoenablesItems = false
-        item.menu = menu
+        mainMenu.delegate = self
+        mainMenu.autoenablesItems = false
+        sendToMenu.autoenablesItems = false
+        sendToItem.submenu = sendToMenu
+        item.menu = mainMenu
         statusItem = item
-        rebuildMenu(menu)
+        rebuildMainMenu()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        rebuildMenu(menu)
+        guard menu === mainMenu else { return }
+        rebuildMainMenu()
+        refreshDirectory()
     }
 
-    private func rebuildMenu(_ menu: NSMenu) {
+    private func rebuildMainMenu() {
+        let menu = mainMenu
         menu.removeAllItems()
 
         var hotkeyTitle = "Hotkey: \(hotkey.display) (hold to talk)"
@@ -128,15 +205,191 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if hotkeySettingInvalid { menu.addItem(info("Hotkey setting invalid, using default")) }
         menu.addItem(.separator())
 
-        menu.addItem(permission("Microphone", Recorder.microphoneAccess, pane: "Privacy_Microphone"))
-        menu.addItem(permission("Speech Recognition", Recorder.speechAccess, pane: "Privacy_SpeechRecognition"))
-        menu.addItem(info("On-device de-DE: " + (Recorder.onDeviceAvailable ? "available" : "not available")))
+        menu.addItem(sendToItem)
+        rebuildSendToMenu()
+        menu.addItem(microphoneItem())
+        menu.addItem(languageItem())
+        menu.addItem(.separator())
+
+        menu.addItem(permission("Microphone access", Recorder.microphoneAccess, pane: "Privacy_Microphone"))
+        menu.addItem(permission("Speech recognition", Recorder.speechAccess, pane: "Privacy_SpeechRecognition"))
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
     }
+
+    // MARK: Send to
+
+    private func rebuildSendToMenu() {
+        let menu = sendToMenu
+        menu.removeAllItems()
+        let stored = storedDestination ?? .chiefOfStaff
+
+        let resolution: DestinationChoice.Resolution
+        if let directory {
+            resolution = DestinationChoice.resolve(stored: stored, directory: directory)
+        } else {
+            resolution = .init(destination: stored, notice: orcaReachable == false ? .orcaUnreachable : nil)
+        }
+        let current = resolution.destination
+        sendToItem.title = "Send to: \(current.label)"
+
+        switch resolution.notice {
+        case .orcaUnreachable?:
+            menu.addItem(info("Orca läuft nicht"))
+        case .missing(let label)?:
+            menu.addItem(info("„\(label)“ gibt es nicht mehr – sende an Chief of Staff"))
+        case nil where directory == nil:
+            menu.addItem(info(loadingDirectory ? "Lade…" : "Noch nicht geladen"))
+        case nil:
+            break
+        }
+
+        var bots = directory?.bots ?? []
+        if !bots.contains(where: \.isChiefOfStaff) { bots.insert(.chiefOfStaff, at: 0) }
+        for bot in bots {
+            let title = "bot:\(bot.label)" + (bot.detail.map { " (\($0))" } ?? "")
+            menu.addItem(destinationItem(bot, title: title, checked: bot.address == current.address))
+        }
+
+        let leads = directory?.projectLeads ?? []
+        let known = Set(bots.map(\.address) + leads.map(\.address))
+        if !leads.isEmpty || !known.contains(current.address) { menu.addItem(.separator()) }
+        for lead in leads {
+            menu.addItem(destinationItem(lead, title: lead.label, checked: lead.address == current.address))
+        }
+        // A chosen chat that isn't a Project Lead (or isn't loaded) still shows as the current choice.
+        if !known.contains(current.address) {
+            menu.addItem(destinationItem(current, title: current.label, checked: true))
+        }
+
+        menu.addItem(.separator())
+        let other = NSMenuItem(title: "Other chats…", action: #selector(pickOtherChat(_:)), keyEquivalent: "")
+        other.target = self
+        other.isEnabled = !(directory?.chats.isEmpty ?? true)
+        menu.addItem(other)
+    }
+
+    private func destinationItem(_ destination: Destination, title: String, checked: Bool) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(chooseDestination(_:)), keyEquivalent: "")
+        item.target = self
+        item.state = checked ? .on : .off
+        item.representedObject = DestinationBox(destination)
+        return item
+    }
+
+    @objc private func chooseDestination(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? DestinationBox else { return }
+        store(box.destination)
+    }
+
+    private func store(_ destination: Destination) {
+        defaults.set(destination.address, forKey: Keys.destination)
+        defaults.set(destination.label, forKey: Keys.destinationLabel)
+        rebuildSendToMenu()
+    }
+
+    /// A small picker with every titled chat Orca knows, newest first.
+    @objc private func pickOtherChat(_ sender: NSMenuItem) {
+        guard let chats = directory?.chats, !chats.isEmpty else { return }
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 420, height: 26), pullsDown: false)
+        for chat in chats {
+            popup.addItem(withTitle: chat.label + (chat.detail.map { "  —  \($0)" } ?? ""))
+            popup.lastItem?.representedObject = DestinationBox(chat)
+        }
+        if let index = chats.firstIndex(where: { $0.address == storedDestination?.address }) {
+            popup.selectItem(at: index)
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Send voice drops to"
+        alert.informativeText = "All chats with a title in Orca."
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "Choose")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn, let box = popup.selectedItem?.representedObject as? DestinationBox {
+            store(box.destination)
+        }
+        NSApp.hide(nil)  // hand focus back to the app you came from
+    }
+
+    // MARK: Microphone
+
+    private func microphoneItem() -> NSMenuItem {
+        let devices = AudioDevices.inputs()
+        let storedUID = defaults.string(forKey: Keys.inputDeviceUID)
+        let choice = AudioDeviceChoice.resolve(storedUID: storedUID, available: devices)
+
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        if choice.storedDeviceMissing {
+            let name = defaults.string(forKey: Keys.inputDeviceName) ?? "Chosen microphone"
+            submenu.addItem(info("\(name) not connected – using system default"))
+            submenu.addItem(.separator())
+        }
+        let systemDefault = NSMenuItem(title: "System default", action: #selector(chooseDevice(_:)), keyEquivalent: "")
+        systemDefault.target = self
+        systemDefault.state = choice.device == nil ? .on : .off
+        submenu.addItem(systemDefault)
+        submenu.addItem(.separator())
+        for device in devices {
+            let item = NSMenuItem(title: device.name, action: #selector(chooseDevice(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = [device.uid, device.name]
+            item.state = choice.device?.uid == device.uid ? .on : .off
+            submenu.addItem(item)
+        }
+
+        let item = NSMenuItem(title: "Microphone: \(choice.device?.name ?? "System default")", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func chooseDevice(_ sender: NSMenuItem) {
+        if let pair = sender.representedObject as? [String], pair.count == 2 {
+            defaults.set(pair[0], forKey: Keys.inputDeviceUID)
+            defaults.set(pair[1], forKey: Keys.inputDeviceName)
+            recorder.inputDeviceUID = pair[0]
+        } else {
+            defaults.removeObject(forKey: Keys.inputDeviceUID)
+            defaults.removeObject(forKey: Keys.inputDeviceName)
+            recorder.inputDeviceUID = nil
+        }
+    }
+
+    // MARK: Language
+
+    private func languageItem() -> NSMenuItem {
+        let current = recorder.language
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for language in SpeechLanguage.allCases {
+            let onDevice = Recorder.onDeviceAvailable(language)
+            let title = language.menuTitle + (onDevice ? "" : " – no on-device model")
+            let item = NSMenuItem(title: title, action: #selector(chooseLanguage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = language.rawValue
+            item.state = language == current ? .on : .off
+            submenu.addItem(item)
+        }
+        var title = "Language: \(current.menuTitle)"
+        if !Recorder.onDeviceAvailable(current) { title += " (not available on-device)" }
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func chooseLanguage(_ sender: NSMenuItem) {
+        let language = SpeechLanguage.from(stored: sender.representedObject as? String)
+        defaults.set(language.rawValue, forKey: Keys.language)
+        recorder.language = language
+    }
+
+    // MARK: Helpers
 
     private func info(_ title: String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -173,4 +426,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSWorkspace.shared.open(url)
         }
     }
+}
+
+/// Lets a Destination ride in NSMenuItem.representedObject.
+final class DestinationBox: NSObject {
+    let destination: Destination
+    init(_ destination: Destination) { self.destination = destination }
 }
