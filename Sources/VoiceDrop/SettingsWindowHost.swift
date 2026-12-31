@@ -26,8 +26,8 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        window.isOpaque = true
+        window.backgroundColor = VDStyle.windowBackground
         window.delegate = self
         VDStyle.makeDark(window)
         let hosting = NSHostingController(rootView: SettingsView(model: model))

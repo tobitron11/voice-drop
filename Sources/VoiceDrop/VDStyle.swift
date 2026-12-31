@@ -24,6 +24,10 @@ enum VDStyle {
     static let secondary = NSColor.white.withAlphaComponent(0.56)
     static let faint = NSColor.white.withAlphaComponent(0.32)
     static let glassTint = NSColor(srgbRed: 26 / 255, green: 26 / 255, blue: 32 / 255, alpha: 0.80)
+    /// The settings window: solid, the same tone as the glass, so the whole
+    /// window looks one piece (a large glass window reads as patchy).
+    static let windowBackground = NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 34 / 255, alpha: 1)
+    static let sidebarBackground = NSColor(srgbRed: 23 / 255, green: 23 / 255, blue: 28 / 255, alpha: 1)
     static let line = NSColor.white.withAlphaComponent(0.09)
     static let card = NSColor.white.withAlphaComponent(0.06)
     static let control = NSColor.white.withAlphaComponent(0.10)
