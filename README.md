@@ -89,7 +89,9 @@ tccutil reset SpeechRecognition local.voicedrop
 
 All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; you can also set them by hand.
 
-Hotkey, read at launch (quit and reopen the app after a change; default `ctrl+opt+space`):
+Hotkey (default `ctrl+opt+space`). The easy way is the menu item **Hotkey: … – Ändern…**. It opens a small window that records the next key combination you press in that window (a local key monitor, so no extra permission). It needs ⌘, ⌃ or ⌥, and refuses well-known system shortcuts such as ⌘Q, ⌘W, ⌘Tab and ⌘Space. **Übernehmen** saves it and switches at once. If another app already owns the combination, the old hotkey stays and the window says so. While the window is open, the old hotkey is paused, so you can record it again. Escape cancels.
+
+By hand, read at launch (quit and reopen the app after a change):
 
 ```sh
 defaults write local.voicedrop hotkey "ctrl+opt+space"
@@ -97,7 +99,7 @@ defaults write local.voicedrop hotkey "cmd+shift+k"
 defaults delete local.voicedrop hotkey          # back to the default
 ```
 
-Modifiers: `ctrl`/`control`, `opt`/`option`/`alt`, `shift`, `cmd`/`command`. Keys: `a`–`z`, `0`–`9`, `space`, `return`, `tab`, `escape`, `f1`–`f19`. At least one modifier is required. An invalid value falls back to the default and the menu says so. If another app already owns the combination, the menu shows `taken, not active`.
+Modifiers: `ctrl`/`control`, `opt`/`option`/`alt`, `shift`, `cmd`/`command`. Keys: `a`–`z`, `0`–`9`, `space`, `return`, `tab`, `escape`, `delete`, `left`/`right`/`up`/`down`, `f1`–`f19`. Letter and digit names are US key positions: on a German layout, `y` is the key labelled Z. The menu and the window show the label from your current layout. At least one modifier is required. An invalid value falls back to the default and the menu says so. If another app already owns the combination, the menu shows `belegt, nicht aktiv`.
 
 Microphone: the menu stores the device UID. If that device isn't connected, the system default is used and the Microphone submenu says so.
 
