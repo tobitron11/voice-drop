@@ -20,7 +20,7 @@ Quick Mode:
   - `Verarbeite…` with a spinner (Esc still cancels), then `Sende…`
   - `✓ An <destination>` with a green check for 1.5 s, then fades out
   - `Nichts verstanden` when no text came out
-  - `✗ …` with a short reason on an error (`Orca läuft nicht`, `Orca antwortet nicht`, `Senden fehlgeschlagen`). Quick Mode then copies the text to the clipboard, so nothing is lost.
+  - `✗ …` with a short reason on an error (`Orca läuft nicht`, `Senden fehlgeschlagen`, `Zustellung unklar – im Chat prüfen`). Quick Mode then copies the text to the clipboard so nothing is lost, unless you copied something else meanwhile.
 
 ### Normal Mode
 
@@ -72,7 +72,7 @@ The default is `bot:Chief of Staff`. The choice is stored in `defaults` as `dest
 - If Orca can't be reached, the popover shows `Orca läuft nicht` and the stored choice stays as it is.
 - Before a drop to anything but the Chief of Staff, Voice Drop checks the destination with Orca the same way.
 
-Sending is `orca agent send --id orca_session_id:<chat> --text <text> --json`, the text unchanged. For a bot the chat is its Home Chat, found once with `orca bot chats --bot <name> --json` and then remembered (looked up again after a refused send). There is no file, no automation and no relay terminal; a send is never repeated, so a drop never arrives twice. Each send writes one line to `~/Library/Logs/VoiceDrop.log` (`SENT` or `SEND-FAILED`, the destination, Orca's request id or error code, the time it took), never the text.
+Sending is `orca agent send --id=orca_session_id:<chat> --text=<text> --json`, the text unchanged (written as `--name=value`, so a text that starts with `--` stays text). For a bot the chat is its Home Chat, looked up with `orca bot chats --bot=<name> --json` for every send. There is no file, no automation and no relay terminal. Voice Drop never sends a drop a second time: when Orca can't say whether it took the message, Voice Drop asks once with `--retry-request <id>`, which only replays that send. If it stays unclear, the pill says `Zustellung unklar – im Chat prüfen`. Each send writes one line to `~/Library/Logs/VoiceDrop.log` (`SENT` or `SEND-FAILED`, the destination, Orca's request id or error code, the time it took), never the text.
 
 ### Privacy
 

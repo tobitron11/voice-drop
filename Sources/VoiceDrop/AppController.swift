@@ -209,14 +209,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .finishRecording:
             recorder.finish()
         case .send(let text):
+            let clipboardAtStart = NSPasteboard.general.changeCount
             send(text) { [weak self] result in
                 switch result {
                 case .success(let label): self?.dispatch(.sendSucceeded(label: label))
                 case .failure(let failure):
-                    // Quick Mode has nowhere to keep the text: the clipboard does, so nothing is lost.
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text.value, forType: .string)
-                    self?.dispatch(.sendFailed(L10n.t("%@ – Text in der Zwischenablage", failure.message)))
+                    // Quick Mode has nowhere to keep the text: the clipboard does, so
+                    // nothing is lost. Not if you copied something since: that stays.
+                    let pasteboard = NSPasteboard.general
+                    var copied = false
+                    if pasteboard.changeCount == clipboardAtStart {
+                        pasteboard.clearContents()
+                        copied = pasteboard.setString(text.value, forType: .string)
+                    }
+                    self?.dispatch(.sendFailed(copied ? L10n.t("%@ – Text in der Zwischenablage", failure.message) : failure.message))
                     self?.refreshOrcaStatus()
                 }
             }
@@ -313,15 +319,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Bots' Home Chat ids, looked up once and kept while they work.
-    private let homeChats = HomeChatCache()
-
     /// Straight into the chat with `orca agent send`, the text as it is. One
     /// log line per send says where it went and how; never the text.
     private func deliver(_ text: DropMachine.InboxText, to destination: Destination, done: @escaping SendDone) {
         let label = destination.label
         let started = ProcessInfo.processInfo.systemUptime
-        OrcaSender.send(text.value, to: destination, orcaPath: orcaPath, cache: homeChats) { result in
+        OrcaSender.send(text.value, to: destination, orcaPath: orcaPath) { result in
             let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
