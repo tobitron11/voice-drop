@@ -25,6 +25,9 @@ final class SpeechStream {
     private var active: SpeechRequest?
     private var requestID = 0
     private var hasText = false
+    /// All text of the current request. A recognizer that starts over after a
+    /// pause must not make the panel replace what was said before the pause.
+    private var accumulator = TranscriptAccumulator()
 
     /// Starts audio and a first request. False (with `onError`) when it can't.
     @discardableResult
@@ -132,6 +135,7 @@ final class SpeechStream {
 
     private func begin(_ request: SpeechRequest, id: Int) {
         hasText = false
+        accumulator.reset()
         active = request
         current.set(request)
         onRequestStarted?(id)
@@ -141,7 +145,8 @@ final class SpeechStream {
         guard id == requestID else { return }
         if let text, !text.isEmpty {
             hasText = true
-            onText?(text, isFinal, id)
+            accumulator.update(text, isFinal: isFinal)
+            onText?(accumulator.text, isFinal, id)
         }
         let ended = isFinal || error != nil
         guard ended else { return }

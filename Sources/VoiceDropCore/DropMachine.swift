@@ -45,6 +45,9 @@ public struct DropMachine: Equatable, Sendable {
         case feedbackExpired(token: Int)
         /// The panel closed. `sentTo` is the destination label when it sent.
         case normalModeClosed(sentTo: String?)
+        /// The hold threshold passed since the press at `since`. Only then is
+        /// the press known not to be a tap, and the "listening" pill may show.
+        case holdElapsed(since: Double)
     }
 
     public enum Effect: Equatable, Sendable {
@@ -58,6 +61,8 @@ public struct DropMachine: Equatable, Sendable {
         case openNormalMode
         /// The hotkey went down (true) or up (false) while the panel is open.
         case panelHotkey(down: Bool)
+        /// Send `.holdElapsed(since:)` after `after` seconds.
+        case confirmHold(after: Double, since: Double)
     }
 
     /// Wraps the transcript so it never ends up in a log by accident through
@@ -78,6 +83,9 @@ public struct DropMachine: Equatable, Sendable {
     /// When the hotkey last went down, until it comes up again. Lets a tap
     /// open Normal Mode even when recording failed at once (no permission).
     private var pressedAt: Double?
+    /// The listening pill stays hidden until the hold threshold passed, so a
+    /// tap (which opens Normal Mode) never flashes it.
+    private var holdConfirmed = false
 
     public init() {}
 
@@ -87,7 +95,12 @@ public struct DropMachine: Equatable, Sendable {
         case (.idle, .pressed(let t)), (.done, .pressed(let t)):
             state = .listening(since: t)
             pressedAt = t
-            return [.startRecording]
+            holdConfirmed = false
+            return [.startRecording, .confirmHold(after: SendPolicy.minimumHold, since: t)]
+
+        case (.listening(let since), .holdElapsed(let pressed)):
+            if since == pressed { holdConfirmed = true }
+            return []
 
         case (.listening(let since), .released(let t)):
             pressedAt = nil
@@ -182,7 +195,7 @@ public struct DropMachine: Equatable, Sendable {
     public var hud: HUD? {
         switch state {
         case .idle, .normalMode: return nil
-        case .listening: return HUD(text: "● Hört zu…", style: .listening)
+        case .listening: return holdConfirmed ? HUD(text: "● Hört zu…", style: .listening) : nil
         case .transcribing, .sending: return HUD(text: "… Verarbeite", style: .working)
         case .done(.sent(let label)): return HUD(text: "✓ An \(label)", style: .success)
         case .done(.nothingUnderstood): return HUD(text: "Nichts verstanden", style: .neutral)

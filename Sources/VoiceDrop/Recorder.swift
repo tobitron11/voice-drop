@@ -25,6 +25,9 @@ final class Recorder {
     private var audioEngine = AVAudioEngine()
     private var request: SpeechRequest?
     private var latestText: String?
+    /// Everything said in this recording; a recognizer that starts over after
+    /// a pause must not make `latestText` forget what came before.
+    private var accumulator = TranscriptAccumulator()
     private var finishing = false
     /// How long `finish()` waits for the final text; set by the engine in use.
     private var finalTimeout = SendPolicy.finalResultTimeout
@@ -59,6 +62,7 @@ final class Recorder {
         session += 1
         finishing = false
         latestText = nil
+        accumulator.reset()
 
         let current = session
         let request: SpeechRequest
@@ -129,6 +133,7 @@ final class Recorder {
         request?.cancel()
         request = nil
         latestText = nil
+        accumulator.reset()
     }
 
     // MARK: Private
@@ -140,7 +145,10 @@ final class Recorder {
             onEvent?(.failed("Erkennung fehlgeschlagen"))
             return
         }
-        if let text { latestText = text }
+        if let text, !text.isEmpty {
+            accumulator.update(text, isFinal: isFinal)
+            latestText = accumulator.text
+        }
         if isFinal {
             deliver()
         } else if let error {
@@ -162,6 +170,7 @@ final class Recorder {
         request?.cancel()
         request = nil
         latestText = nil
+        accumulator.reset()
         onEvent?(.transcript(text))
     }
 

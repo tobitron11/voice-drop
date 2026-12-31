@@ -162,6 +162,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openNormalMode()
         case .panelHotkey(let down):
             normalMode?.hotkey(down: down)
+        case .confirmHold(let seconds, let since):
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                MainActor.assumeIsolated { self?.dispatch(.holdElapsed(since: since)) }
+            }
         }
     }
 

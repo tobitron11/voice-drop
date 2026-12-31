@@ -10,7 +10,9 @@ import Testing
 
     @Test func happyPath() {
         var m = DropMachine()
-        #expect(m.handle(.pressed(at: 10)) == [.startRecording])
+        #expect(m.handle(.pressed(at: 10)) == [.startRecording, .confirmHold(after: 0.3, since: 10)])
+        #expect(m.hud == nil)  // not yet: it may still turn out to be a tap
+        m.handle(.holdElapsed(since: 10))
         #expect(m.hud?.text == "● Hört zu…")
         #expect(m.hud?.showsLevel == true)
 
@@ -68,7 +70,7 @@ import Testing
         #expect(m.handle(.normalModeClosed(sentTo: nil)) == [])
         #expect(m.state == .idle)
         // Next press is Quick Mode again.
-        #expect(m.handle(.pressed(at: 9)) == [.startRecording])
+        #expect(m.handle(.pressed(at: 9)) == [.startRecording, .confirmHold(after: 0.3, since: 9)])
     }
 
     @Test func tapStillOpensNormalModeWhenRecordingFailedAtOnce() {
@@ -140,7 +142,7 @@ import Testing
         m.handle(.released(at: 1))
         m.handle(.transcript("x"))
         m.handle(.sendSucceeded(label: "Chief of Staff"))  // token 1
-        #expect(m.handle(.pressed(at: 1.5)) == [.startRecording])
+        #expect(m.handle(.pressed(at: 1.5)) == [.startRecording, .confirmHold(after: 0.3, since: 1.5)])
         m.handle(.released(at: 3))
         m.handle(.transcript(""))  // token 2
         // The first timer fires late: the second feedback stays visible.
@@ -161,5 +163,60 @@ import Testing
         #expect("\(t)" == "<6 chars>")
         #expect(String(reflecting: t) == "<6 chars>")
         #expect(!"\(DropMachine.Effect.send(t))".contains("geheim"))
+    }
+
+    // MARK: The listening pill waits until the press is known to be a hold
+
+    @Test func aTapNeverShowsTheListeningPill() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 5))
+        #expect(m.hud == nil)
+        m.handle(.released(at: 5.12))
+        #expect(m.state == .normalMode)
+        #expect(m.hud == nil)
+        // The timer was started for the press; it fires after the tap and must do nothing.
+        #expect(m.handle(.holdElapsed(since: 5)) == [])
+        #expect(m.hud == nil)
+    }
+
+    @Test func aHoldShowsThePillOnceTheThresholdPassed() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 7))
+        #expect(m.hud == nil)
+        #expect(m.handle(.holdElapsed(since: 7)) == [])
+        #expect(m.hud?.style == .listening)
+        #expect(m.handle(.released(at: 9)) == [.finishRecording])
+        #expect(m.hud?.text == "… Verarbeite")
+    }
+
+    @Test func aTimerFromAnEarlierPressIsIgnored() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.released(at: 1.1))              // a tap, panel opens
+        m.handle(.normalModeClosed(sentTo: nil))  // and closes
+        m.handle(.pressed(at: 3))
+        m.handle(.holdElapsed(since: 1))          // the first press's timer
+        #expect(m.hud == nil)
+        m.handle(.holdElapsed(since: 3))
+        #expect(m.hud?.style == .listening)
+    }
+
+    @Test func aFailureWhileListeningStillShowsTheError() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 2))
+        m.handle(.failed("Mikrofon erst erlauben"))
+        #expect(m.hud?.text == "✗ Mikrofon erst erlauben")
+    }
+
+    @Test func theNextPressStartsHidden() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        m.handle(.released(at: 2))
+        m.handle(.transcript("Test"))
+        m.handle(.sendSucceeded(label: "X"))
+        m.handle(.feedbackExpired(token: 1))
+        m.handle(.pressed(at: 10))
+        #expect(m.hud == nil)
     }
 }
