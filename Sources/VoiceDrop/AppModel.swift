@@ -139,7 +139,7 @@ final class AppModel: ObservableObject {
         return row.choice == .apple || engineNote != nil
     }
 
-    /// The name of the chosen microphone, L10n.t("Systemstandard") when none is chosen or it is gone.
+    /// The name of the chosen microphone, "Systemstandard" when none is chosen or it is gone.
     var microphoneTitle: String {
         microphones.first(where: { $0.uid == microphoneUID })?.name ?? L10n.t("Systemstandard")
     }
