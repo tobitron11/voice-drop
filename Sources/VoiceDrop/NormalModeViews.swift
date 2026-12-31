@@ -105,7 +105,7 @@ protocol PanelInputDelegate: AnyObject {
 /// The app has no Edit menu, so the usual editing shortcuts are handled here.
 final class PanelTextView: NSTextView {
     weak var inputDelegate: PanelInputDelegate?
-    var placeholder = "Sprechen oder tippen…"
+    var placeholder = L10n.t("Sprechen oder tippen…")
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
@@ -228,7 +228,7 @@ final class ChipView: NSView {
             label.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
         ])
-        toolTip = "Ziel wählen (ziehen verschiebt das Fenster)"
+        toolTip = L10n.t("Ziel wählen (ziehen verschiebt das Fenster)")
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -409,7 +409,7 @@ final class ThumbnailView: NSView {
         let remove = RoundButton(diameter: 16)
         remove.frame = NSRect(x: 36, y: 36, width: 16, height: 16)
         remove.fill = NSColor(srgbRed: 0x3A / 255, green: 0x3A / 255, blue: 0x44 / 255, alpha: 1)
-        remove.image = Symbols.image("xmark", "Entfernen", size: 8, weight: .bold)
+        remove.image = Symbols.image("xmark", L10n.t("Entfernen"), size: 8, weight: .bold)
         remove.contentTintColor = NSColor(white: 0.87, alpha: 1)
         remove.target = self
         remove.action = #selector(removeTapped)

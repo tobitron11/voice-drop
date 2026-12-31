@@ -5,10 +5,10 @@ public enum EnginePill: Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .live: "Live"
-        case .loaded: "Geladen"
-        case .ready: "Bereit"
-        case .failed: "Nicht geladen"
+        case .live: L10n.t("Live")
+        case .loaded: L10n.t("Geladen")
+        case .ready: L10n.t("Bereit")
+        case .failed: L10n.t("Nicht geladen")
         }
     }
 }
@@ -34,19 +34,19 @@ public struct EngineRow: Equatable, Sendable, Identifiable {
             return loaded.contains(folder) ? .loaded : .ready
         }
         var result = [EngineRow(
-            choice: .apple, title: "Apple", detail: "Text erscheint Wort für Wort",
+            choice: .apple, title: "Apple", detail: L10n.t("Text erscheint Wort für Wort"),
             pill: .live, selected: choice == .apple)]
         if let orca, let m = installed.first(where: { $0.folderName == orca.sttModel }) {
             result.append(EngineRow(
-                choice: .orca, title: "Wie Orca · \(m.displayName)",
-                detail: "Folgt Orcas Auswahl · Text pro Satz",
+                choice: .orca, title: L10n.t("Wie Orca · %@", m.displayName),
+                detail: L10n.t("Folgt Orcas Auswahl · Text pro Satz"),
                 pill: pill(m.folderName), selected: choice == .orca))
         }
         for m in installed {
             let c = EngineChoice.model(folder: m.folderName)
             result.append(EngineRow(
                 choice: c, title: m.displayName,
-                detail: "Fest, auch wenn Orca wechselt · Text pro Satz",
+                detail: L10n.t("Fest, auch wenn Orca wechselt · Text pro Satz"),
                 pill: pill(m.folderName), selected: choice == c))
         }
         return result
@@ -68,15 +68,15 @@ public struct StatusSummary: Equatable, Sendable {
 
     public static func make(orca: OrcaStatus?, recording: Bool) -> StatusSummary {
         if recording {
-            return StatusSummary(tone: .recording, title: "Nimmt auf", subtitle: "Sprich jetzt")
+            return StatusSummary(tone: .recording, title: L10n.t("Nimmt auf"), subtitle: L10n.t("Sprich jetzt"))
         }
         switch orca {
         case .notRunning:
-            return StatusSummary(tone: .warning, title: "Orca läuft nicht", subtitle: "Aufnehmen geht, Senden nicht")
+            return StatusSummary(tone: .warning, title: L10n.t("Orca läuft nicht"), subtitle: L10n.t("Aufnehmen geht, Senden nicht"))
         case .notFound:
-            return StatusSummary(tone: .warning, title: "Orca nicht gefunden", subtitle: "Aufnehmen geht, Senden nicht")
+            return StatusSummary(tone: .warning, title: L10n.t("Orca nicht gefunden"), subtitle: L10n.t("Aufnehmen geht, Senden nicht"))
         case .running, nil:
-            return StatusSummary(tone: .ok, title: "Bereit", subtitle: "Halten zum Sprechen, tippen fürs Panel")
+            return StatusSummary(tone: .ok, title: L10n.t("Bereit"), subtitle: L10n.t("Halten zum Sprechen, tippen fürs Panel"))
         }
     }
 }

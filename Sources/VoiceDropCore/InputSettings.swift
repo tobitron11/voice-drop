@@ -48,7 +48,7 @@ public enum SpeechLanguage: String, CaseIterable, Sendable {
 
     public var menuTitle: String {
         switch self {
-        case .automatic: return "Automatisch"
+        case .automatic: return L10n.t("Automatisch")
         case .german: return "Deutsch (de-DE)"
         case .english: return "English (en-US)"
         }
@@ -57,7 +57,7 @@ public enum SpeechLanguage: String, CaseIterable, Sendable {
     /// Short name for the UI: "Automatisch", "Deutsch", "English".
     public var shortTitle: String {
         switch self {
-        case .automatic: return "Automatisch"
+        case .automatic: return L10n.t("Automatisch")
         case .german: return "Deutsch"
         case .english: return "English"
         }

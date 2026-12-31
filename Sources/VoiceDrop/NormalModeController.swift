@@ -147,11 +147,11 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
                 for (index, path) in zip(pending, paths) { attachments[index].writtenPath = path }
             } catch {
                 FileLog.error("attachment not written", error)
-                return showMessage("Anhang konnte nicht gespeichert werden.", error: true)
+                return showMessage(L10n.t("Anhang konnte nicht gespeichert werden."), error: true)
             }
         }
         guard let body = MessageBody.compose(text: textView.string, attachmentPaths: attachments.compactMap(\.writtenPath))
-        else { return showMessage("Nichts zu senden.", error: false) }
+        else { return showMessage(L10n.t("Nichts zu senden."), error: false) }
 
         // Recording stops; what is in the field is what goes out.
         _ = mic.close()
@@ -160,7 +160,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         sending = true
         sendButton.isEnabled = false
         updateSendUI()
-        showMessage("Sende…", error: false)
+        showMessage(L10n.t("Sende…"), error: false)
         hooks.send(DropMachine.InboxText(body)) { [weak self] result in
             guard let self else { return }
             self.sending = false
@@ -185,7 +185,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
             escArmed = true
             escToken += 1
             let token = escToken
-            showMessage("Noch einmal Esc oder ✕: Text verwerfen.", error: false)
+            showMessage(L10n.t("Noch einmal Esc oder ✕: Text verwerfen."), error: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 MainActor.assumeIsolated {
                     // Only the confirmation this timer was started for.
@@ -218,21 +218,21 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
                 }
                 add(AttachmentStore.Item(data: data, ext: ext), title: url.lastPathComponent)
             }
-            if refused > 0 { showMessage("Nur Bilder (png, jpg, heic, gif) und PDF.", error: true) }
+            if refused > 0 { showMessage(L10n.t("Nur Bilder (png, jpg, heic, gif) und PDF."), error: true) }
             return true
         }
         if pasteboard.string(forType: .string) != nil { return false }
         if let data = pasteboard.data(forType: .png) {
-            add(.init(data: data, ext: "png"), title: "Bild")
+            add(.init(data: data, ext: "png"), title: L10n.t("Bild"))
             return true
         }
         if let data = pasteboard.data(forType: .tiff),
            let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
-            add(.init(data: png, ext: "png"), title: "Bild")
+            add(.init(data: png, ext: "png"), title: L10n.t("Bild"))
             return true
         }
         if let data = pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.heic.identifier)) {
-            add(.init(data: data, ext: "heic"), title: "Bild")
+            add(.init(data: data, ext: "heic"), title: L10n.t("Bild"))
             return true
         }
         if let data = pasteboard.data(forType: .pdf) {
@@ -295,7 +295,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
                 self.panel.makeFirstResponder(self.textView)
             })
         else {
-            return showMessage("Vorschau nicht möglich.", error: true)
+            return showMessage(L10n.t("Vorschau nicht möglich."), error: true)
         }
         preview = window
         window.show()
@@ -363,15 +363,15 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private func updateMicUI() {
         let recording = mic.isRecording && stream.isRunning
         let symbol = mic.locked && mic.paused ? "mic.slash" : (recording ? "mic.fill" : "mic")
-        micButton.image = Symbols.image(symbol, "Mikrofon", size: 16)
+        micButton.image = Symbols.image(symbol, L10n.t("Mikrofon"), size: 16)
         micButton.contentTintColor = recording ? .white : VDStyle.secondary
         micButton.recording = recording
-        micButton.toolTip = mic.locked ? "Klicken: Pause oder weiter" : "Halten zum Sprechen (oder den Hotkey halten)"
-        lockButton.image = Symbols.image(mic.locked ? "lock.fill" : "lock.open", "Mikrofon sperren", size: 13)
+        micButton.toolTip = mic.locked ? L10n.t("Klicken: Pause oder weiter") : L10n.t("Halten zum Sprechen (oder den Hotkey halten)")
+        lockButton.image = Symbols.image(mic.locked ? "lock.fill" : "lock.open", L10n.t("Mikrofon sperren"), size: 13)
         lockButton.contentTintColor = mic.locked ? VDStyle.accent : VDStyle.secondary
-        lockButton.toolTip = mic.locked ? "Gesperrt: nimmt dauerhaft auf. Klicken zum Entsperren." : "Sperren: dauerhaft aufnehmen"
+        lockButton.toolTip = mic.locked ? L10n.t("Gesperrt: nimmt dauerhaft auf. Klicken zum Entsperren.") : L10n.t("Sperren: dauerhaft aufnehmen")
         waveform.active = recording
-        textView.placeholder = mic.locked || recording ? "Sprechen oder tippen…" : "Tippen, oder Mikrofon halten zum Sprechen…"
+        textView.placeholder = mic.locked || recording ? L10n.t("Sprechen oder tippen…") : L10n.t("Tippen, oder Mikrofon halten zum Sprechen…")
         textView.needsDisplay = true
         reportRecording()
     }
@@ -487,9 +487,9 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         root.addSubview(dropView)
 
         closeButton.fill = VDStyle.card
-        closeButton.image = Symbols.image("xmark", "Schließen", size: 10, weight: .semibold)
+        closeButton.image = Symbols.image("xmark", L10n.t("Schließen"), size: 10, weight: .semibold)
         closeButton.contentTintColor = VDStyle.secondary
-        closeButton.toolTip = "Schließen (Esc)"
+        closeButton.toolTip = L10n.t("Schließen (Esc)")
         closeButton.target = self
         closeButton.action = #selector(closeTapped)
 
@@ -545,9 +545,9 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         }
 
         for (button, symbol, action, tip) in [
-            (lockButton, "lock.open", #selector(toggleLock), "Sperren"),
-            (plusButton, "plus", #selector(pickFiles), "Bild oder PDF anhängen"),
-            (sendButton, "arrow.up", #selector(sendTapped), "Senden (Enter)"),
+            (lockButton, "lock.open", #selector(toggleLock), L10n.t("Sperren")),
+            (plusButton, "plus", #selector(pickFiles), L10n.t("Bild oder PDF anhängen")),
+            (sendButton, "arrow.up", #selector(sendTapped), L10n.t("Senden (Enter)")),
         ] {
             button.image = Symbols.image(symbol, tip, size: 13)
             button.target = self
@@ -556,10 +556,10 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         }
         lockButton.cornerRadius = 8
         plusButton.cornerRadius = 8
-        sendButton.image = Symbols.image("arrow.up", "Senden", size: 15, weight: .bold)
+        sendButton.image = Symbols.image("arrow.up", L10n.t("Senden"), size: 15, weight: .bold)
         sendButton.fill = VDStyle.accent
         sendButton.contentTintColor = .white
-        plusButton.image = Symbols.image("plus", "Bild oder PDF anhängen", size: 14)
+        plusButton.image = Symbols.image("plus", L10n.t("Bild oder PDF anhängen"), size: 14)
         plusButton.contentTintColor = VDStyle.secondary
 
         waveform.setContentHuggingPriority(.init(1), for: .horizontal)

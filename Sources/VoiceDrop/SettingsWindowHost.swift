@@ -1,4 +1,5 @@
 import AppKit
+import VoiceDropCore
 import SwiftUI
 
 /// The one settings window: dark glass, a SwiftUI sidebar and pages inside.
@@ -23,7 +24,7 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         super.init()
-        window.title = "Voice Drop – Einstellungen"
+        window.title = L10n.t("Voice Drop – Einstellungen")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true

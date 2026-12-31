@@ -10,12 +10,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: "Allgemein"
-        case .recording: "Aufnahme"
-        case .recognition: "Erkennung"
-        case .destinations: "Senden an"
-        case .appearance: "Darstellung"
-        case .about: "Über"
+        case .general: L10n.t("Allgemein")
+        case .recording: L10n.t("Aufnahme")
+        case .recognition: L10n.t("Erkennung")
+        case .destinations: L10n.t("Senden an")
+        case .appearance: L10n.t("Darstellung")
+        case .about: L10n.t("Über")
         }
     }
 
@@ -129,11 +129,11 @@ final class AppModel: ObservableObject {
         self.actions = actions
     }
 
-    /// The row of the chosen engine, for the popover's "Erkennung" row.
+    /// The row of the chosen engine, for the popover's L10n.t("Erkennung") row.
     var selectedEngineRow: EngineRow? { engineRows.first(where: \.selected) }
 
-    /// The name of the chosen microphone, "Systemstandard" when none is chosen or it is gone.
+    /// The name of the chosen microphone, L10n.t("Systemstandard") when none is chosen or it is gone.
     var microphoneTitle: String {
-        microphones.first(where: { $0.uid == microphoneUID })?.name ?? "Systemstandard"
+        microphones.first(where: { $0.uid == microphoneUID })?.name ?? L10n.t("Systemstandard")
     }
 }

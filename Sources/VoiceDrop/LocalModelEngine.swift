@@ -50,9 +50,9 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
         guard AppleEngine.microphoneAccess == .allowed else {
             if AppleEngine.microphoneAccess == .notAsked {
                 AppleEngine.requestMissingAccess(includeSpeech: false)
-                return .failure(Recorder.Problem(message: "Mikrofon erst erlauben"))
+                return .failure(Recorder.Problem(message: L10n.t("Mikrofon erst erlauben")))
             }
-            return .failure(Recorder.Problem(message: "Kein Mikrofonzugriff"))
+            return .failure(Recorder.Problem(message: L10n.t("Kein Mikrofonzugriff")))
         }
         let request = LocalRequest(
             holder: holder, language: language, onResult: onResult,
@@ -64,7 +64,7 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
     /// it (Metal setup alone takes about 3 s per app launch). The models are
     /// freed again after the idle time.
     func preload() {
-        holder.preload { [weak self] in self?.reportProblem("Modell nicht geladen – Apple") }
+        holder.preload { [weak self] in self?.reportProblem(L10n.t("Modell nicht geladen – Apple")) }
     }
 
     /// Frees the model now and refuses new work. Call before the app quits,
@@ -382,7 +382,7 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
         // A cancelled request failing says nothing about the model.
         guard !isCancelled else { return }
         FileLog.error("local recognition failed", error)
-        onProblem("Modell nicht geladen – Apple")
+        onProblem(L10n.t("Modell nicht geladen – Apple"))
         // An error, not a final result: Quick Mode reports a failed drop (and
         // never sends its partial text), and the panel starts its next
         // request, which by then goes to Apple.
