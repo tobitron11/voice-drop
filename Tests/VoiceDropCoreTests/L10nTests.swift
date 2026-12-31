@@ -31,28 +31,42 @@ import Testing
     }
 
     /// Every `L10n.t("…")` in the sources has an English entry with the same
-    /// placeholders, so switching to English never shows German by accident.
+    /// placeholders in the same order, so switching to English never shows
+    /// German by accident or formats an argument with the wrong type.
     @Test func englishTableCoversEveryKey() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let tableURL = root.appendingPathComponent("Resources/en.lproj/Localizable.strings")
         let table = try #require(NSDictionary(contentsOf: tableURL) as? [String: String], "en table unreadable")
-        let pattern = try NSRegularExpression(pattern: #"L10n\.t\("((?:[^"\\]|\\.)*)""#)
+        let call = try NSRegularExpression(pattern: #"L10n\.t\(\s*"((?:[^"\\]|\\.)*)""#)
+        let anyCall = try NSRegularExpression(pattern: #"L10n\.t\("#)
+        let placeholder = try NSRegularExpression(pattern: #"%(@|d|ld|lld|f)"#)
+        func placeholders(_ s: String) -> [String] {
+            placeholder.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { Range($0.range, in: s).map { String(s[$0]) } }
+        }
         var missing: [String] = []
-        var placeholders: [String] = []
+        var mismatched: [String] = []
+        var unchecked: [String] = []
         for dir in ["Sources/VoiceDrop", "Sources/VoiceDropCore"] {
             let folder = root.appendingPathComponent(dir)
-            for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name.hasSuffix(".swift") {
+            guard let files = FileManager.default.enumerator(atPath: folder.path) else { continue }
+            for case let name as String in files where name.hasSuffix(".swift") {
                 let text = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
-                for m in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                let all = NSRange(text.startIndex..., in: text)
+                let literal = call.matches(in: text, range: all)
+                // Every call must take a plain string literal, so this test can see its key.
+                if anyCall.numberOfMatches(in: text, range: all) != literal.count || text.contains("L10n.t(\"\"\"") {
+                    unchecked.append(name)
+                }
+                for m in literal {
                     guard let r = Range(m.range(at: 1), in: text) else { continue }
-                    let key = String(text[r]).replacingOccurrences(of: #"\""#, with: "\"")
+                    let key = String(text[r]).replacingOccurrences(of: "\\\"", with: "\"")
                     guard let english = table[key] else { missing.append("\(name): \(key)"); continue }
-                    func count(_ s: String) -> Int { s.components(separatedBy: "%@").count + s.components(separatedBy: "%d").count }
-                    if count(key) != count(english) { placeholders.append(key) }
+                    if placeholders(key) != placeholders(english) { mismatched.append(key) }
                 }
             }
         }
         #expect(missing.isEmpty, "missing English: \(missing)")
-        #expect(placeholders.isEmpty, "placeholder mismatch: \(placeholders)")
+        #expect(mismatched.isEmpty, "placeholder mismatch: \(mismatched)")
+        #expect(unchecked.isEmpty, "L10n.t without a plain string literal in: \(unchecked)")
     }
 }

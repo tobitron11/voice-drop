@@ -66,8 +66,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var snapshotOrca: OrcaVoiceSettings?
     private var snapshotRefreshing = false
     /// A pill to show as soon as the machine is idle (engine fallback).
-    private var pendingEnginePill: String?
+    /// A "model not loaded" pill to show once the machine is idle. Worded when shown,
+    /// so a language switch in between is respected.
+    private var pendingEnginePill = false
     private var settingsOpen = false
+    private var pageObserver: AnyCancellable?
     private var queryObserver: AnyCancellable?
 
     enum Keys {
@@ -90,6 +93,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let self else { return }
             // `$destinationQuery` fires before the value is set: use the argument.
             self.model.destinations = DestinationList.make(directory: self.directory, query: query)
+        }
+        // Leaving the Allgemein page ends a hotkey recording there.
+        pageObserver = model.$page.dropFirst().sink { [weak self] page in
+            guard let self, page != .general, self.hotkeyMonitor != nil else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.stopHotkeyRecording() } }
         }
         hotkeys.onPressed = { [weak self] in self?.dispatch(.pressed(at: ProcessInfo.processInfo.systemUptime)) }
         hotkeys.onReleased = { [weak self] in self?.dispatch(.released(at: ProcessInfo.processInfo.systemUptime)) }
@@ -160,10 +168,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         updateEscapeKeys()
         if launchNoticePending { showLaunchNoticeIfDue() }
         refreshStatusState()
-        if let text = pendingEnginePill, case .idle = machine.state {
-            pendingEnginePill = nil
+        if pendingEnginePill, case .idle = machine.state {
+            pendingEnginePill = false
             // Only if Apple is still standing in for the failed model.
-            if case .loadFailed? = currentEngine().problem { dispatch(.failed(text)) }
+            if case .loadFailed? = currentEngine().problem { dispatch(.failed(L10n.t("Modell nicht geladen – Apple"))) }
         }
     }
 
@@ -408,8 +416,16 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// instead of starting a drop. A valid, free combination applies at once.
     private func startHotkeyRecording() {
         guard hotkeyMonitor == nil else { return }
-        if case .listening = machine.state {
-            dispatch(.released(at: ProcessInfo.processInfo.systemUptime))
+        // Not during a drop or with the panel open: the hotkey is in use there
+        // (push-to-talk, Esc to cancel), and letting it go would end or send it.
+        var busy = normalMode != nil
+        switch machine.state {
+        case .idle, .done: break
+        default: busy = true
+        }
+        guard !busy else {
+            model.hotkeyNote = L10n.t("Erst die laufende Aufnahme beenden, dann ändern")
+            return
         }
         hotkeys.suspend()
         model.hotkeyRecording = true
@@ -420,6 +436,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let self else { return event }
             return MainActor.assumeIsolated { self.handleHotkeyRecording(event) } ? nil : event
         }
+        // The window may have lost the keyboard in the meantime: then don't record.
+        if !settings.isKey { stopHotkeyRecording() }
     }
 
     /// True when the event was used up.
@@ -431,10 +449,18 @@ final class AppController: NSObject, NSApplicationDelegate {
             model.hotkeyPreviewCaps = Hotkey(keyCode: 0, modifiers: carbon, keyName: "").keyCaps(keyLabel: nil).filter { !$0.isEmpty }
             return false
         }
+        // A held key repeating is not a new choice.
+        if event.isARepeat { return true }
         let plain = flags.intersection([.command, .control, .option, .shift]).isEmpty
         if plain && event.keyCode == UInt16(kVK_Escape) {
             stopHotkeyRecording()
             return true
+        }
+        // ⌘Q and ⌘W keep their meaning (quit, close): stop recording, let them through.
+        if flags.intersection([.command, .control, .option, .shift]) == .command,
+           let key = event.charactersIgnoringModifiers?.lowercased(), key == "q" || key == "w" {
+            stopHotkeyRecording()
+            return false
         }
         switch HotkeyCapture.hotkey(keyCode: event.keyCode, cocoaModifiers: UInt(flags.rawValue)) {
         case .success(let new):
@@ -925,9 +951,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         failedModels.insert(key)
         refreshModel()
         // Shown now if idle, else right after the current drop or panel ends.
-        pendingEnginePill = L10n.t("Modell nicht geladen – Apple")
+        pendingEnginePill = true
         if case .idle = machine.state {
-            pendingEnginePill = nil
+            pendingEnginePill = false
             dispatch(.failed(L10n.t("Modell nicht geladen – Apple")))
         }
     }
@@ -954,7 +980,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Choosing a model again gives a model that failed to load another try,
         // with a fresh engine (a fresh once-only failure report).
         failedModels.removeAll()
-        pendingEnginePill = nil
+        pendingEnginePill = false
         _ = engineInputs(refresh: true)
         localEngines.removeAll()  // dropped, not shut down: a running request keeps its engine
         // The speech prompt, if Apple is now the engine and nothing was asked yet.

@@ -4,8 +4,15 @@ import Foundation
 /// sets `lookup` to its English table when English is chosen. German (the key
 /// itself) is the default, also in tests.
 public enum L10n {
-    /// Set on the main thread at launch and when the language changes.
-    nonisolated(unsafe) public static var lookup: @Sendable (String) -> String = { $0 }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var current: @Sendable (String) -> String = { $0 }
+
+    /// Replaced when the language changes; read from any thread (the speech
+    /// engines report on their own queues), so access is locked.
+    public static var lookup: @Sendable (String) -> String {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
+    }
 
     public static func t(_ german: String) -> String { lookup(german) }
 

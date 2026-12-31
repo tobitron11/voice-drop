@@ -17,7 +17,8 @@ public enum InboxRunner {
             switch self {
             case .notExecutable: return L10n.t("Inbox nicht gefunden")
             case .launchFailed: return L10n.t("Inbox startet nicht")
-            case .exit(_, let line?): return line
+            // The script's own German line, in English when the table knows it.
+            case .exit(_, let line?): return L10n.lookup(line)
             case .exit(let code, nil): return L10n.t("Inbox Fehler (%d)", Int(code))
             case .timedOut: return L10n.t("Inbox antwortet nicht")
             }

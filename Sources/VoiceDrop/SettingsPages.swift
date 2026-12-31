@@ -345,6 +345,7 @@ struct RecognitionPage: View {
 
     /// "kein Modell auf dem Gerät" for the languages Apple has no on-device model for.
     private var missingModelNote: String? {
+        guard model.appleInUse else { return nil }  // a local model doesn't need Apple's
         let missing = SpeechLanguage.allCases.filter { $0 != .automatic && !model.onDeviceLanguages.contains($0) }
         guard !missing.isEmpty else { return nil }
         return missing.map { L10n.t("%@: kein Modell auf dem Gerät", $0.shortTitle) }.joined(separator: " · ")

@@ -16,6 +16,7 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
     var onResignKey: (() -> Void)?
 
     var isVisible: Bool { window.isVisible }
+    var isKey: Bool { window.isKeyWindow }
 
     init(model: AppModel) {
         self.model = model

@@ -129,8 +129,15 @@ final class AppModel: ObservableObject {
         self.actions = actions
     }
 
-    /// The row of the chosen engine, for the popover's L10n.t("Erkennung") row.
+    /// The row of the chosen engine, for the popover's "Erkennung" row.
     var selectedEngineRow: EngineRow? { engineRows.first(where: \.selected) }
+
+    /// True when Apple's recognizer does the work (chosen, or standing in for a
+    /// model that is missing or failed). Only then do Apple's on-device models matter.
+    var appleInUse: Bool {
+        guard let row = selectedEngineRow else { return true }
+        return row.choice == .apple || engineNote != nil
+    }
 
     /// The name of the chosen microphone, L10n.t("Systemstandard") when none is chosen or it is gone.
     var microphoneTitle: String {

@@ -279,7 +279,7 @@ struct PopoverView: View {
             }
             Divider()
             ForEach(SpeechLanguage.allCases, id: \.rawValue) { language in
-                let title = model.onDeviceLanguages.contains(language) ? language.menuTitle : L10n.t("%@ – kein Modell auf dem Gerät", language.menuTitle)
+                let title = !model.appleInUse || model.onDeviceLanguages.contains(language) ? language.menuTitle : L10n.t("%@ – kein Modell auf dem Gerät", language.menuTitle)
                 checked(title, language == model.language) { model.actions.chooseLanguage(language) }
             }
         } label: {

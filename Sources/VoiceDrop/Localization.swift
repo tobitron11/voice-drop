@@ -2,6 +2,17 @@ import Foundation
 import VoiceDropCore
 
 /// Loads the English table and points `L10n` at it, or back at German.
+/// The Mac's preferred languages, ignoring Voice Drop's own `AppleLanguages`
+/// override (which the app language setting writes, and which
+/// `Locale.preferredLanguages` would otherwise return inside this app).
+enum MacLanguages {
+    static var preferred: [String] {
+        CFPreferencesCopyValue("AppleLanguages" as CFString, kCFPreferencesAnyApplication,
+                               kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String]
+            ?? Locale.preferredLanguages
+    }
+}
+
 @MainActor
 enum Localization {
     /// "de" or "en", whatever is active now.
@@ -10,7 +21,7 @@ enum Localization {
     /// Switches every later `L10n.t` call. Views that are showing must be
     /// redrawn by the caller (`AppModel.uiLanguage` does that for SwiftUI).
     static func apply(_ choice: AppLanguage) {
-        let language = choice.resolved(preferred: Locale.preferredLanguages)
+        let language = choice.resolved(preferred: MacLanguages.preferred)
         active = language
         if language == "de" {
             L10n.lookup = { $0 }

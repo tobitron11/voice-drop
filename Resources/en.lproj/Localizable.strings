@@ -163,3 +163,11 @@
 "Bild oder PDF anhängen" = "Attach image or PDF";
 "Senden" = "Send";
 "Senden (Enter)" = "Send (Enter)";
+
+/* Hotkey recording while busy */
+"Erst die laufende Aufnahme beenden, dann ändern" = "Finish the current recording first, then change it";
+
+/* Lines the inbox script prints (translated when shown) */
+"leere Notiz, nichts gespeichert" = "Empty note, nothing saved";
+"kann die Notiz nicht speichern" = "Can’t save the note";
+"gespeichert, Orca läuft nicht; geht beim nächsten Start raus" = "Saved; Orca isn’t running, it goes out on the next start";
