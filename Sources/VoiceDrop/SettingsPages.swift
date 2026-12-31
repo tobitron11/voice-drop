@@ -199,6 +199,13 @@ struct GeneralPage: View {
                     }
                 }
             }
+            Card(title: "Sprache der App") {
+                Line(title: "Sprache von Voice Drop", detail: "System folgt der Sprache des Macs", divider: false) {
+                    Segmented(
+                        options: AppLanguage.allCases.map { ($0, $0 == .system ? "System" : $0 == .german ? "Deutsch" : "English") },
+                        selection: model.appLanguage, choose: model.actions.setAppLanguage)
+                }
+            }
             Card {
                 Line(title: "Symbol in der Menüleiste",
                      detail: "Ausgeblendet: App erneut öffnen, um hierher zu kommen", divider: false) {

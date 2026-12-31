@@ -79,10 +79,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         static let language = SpeechLanguage.defaultsKey
         static let showMenuBarIcon = MenuBarIconSetting.defaultsKey
         static let speechEngine = EngineChoice.defaultsKey
+        static let appLanguage = AppLanguage.defaultsKey
         static let debugSpeech = "debugSpeech"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Localization.apply(AppLanguage.from(stored: defaults.string(forKey: Keys.appLanguage)))
         loadHotkey()
         queryObserver = model.$destinationQuery.dropFirst().sink { [weak self] query in
             guard let self else { return }
@@ -567,6 +569,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self?.defaults.set(on, forKey: Keys.debugSpeech)
                 self?.refreshModel()
             },
+            setAppLanguage: { [weak self] choice in self?.applyAppLanguage(choice) },
             startHotkeyRecording: { [weak self] in self?.startHotkeyRecording() },
             cancelHotkeyRecording: { [weak self] in self?.stopHotkeyRecording() },
             recheckOrca: { [weak self] in
@@ -605,6 +608,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         [d.address, d.label, d.detail, d.agent, d.repo]
     }
 
+    /// Voice Drop's own language: saved, applied at once, and handed to macOS
+    /// for its own dialogs (permission prompts, file picker) from the next launch.
+    private func applyAppLanguage(_ choice: AppLanguage) {
+        defaults.set(choice.rawValue, forKey: Keys.appLanguage)
+        if choice == .system {
+            defaults.removeObject(forKey: "AppleLanguages")
+        } else {
+            defaults.set([choice.rawValue], forKey: "AppleLanguages")
+        }
+        Localization.apply(choice)
+        updateStatusIcon()
+        refreshModel()
+    }
+
     private var onDeviceCache: (at: Date, languages: Set<SpeechLanguage>)?
 
     /// Recomputes every value the popover and the settings window show from the
@@ -613,6 +630,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         func set<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<AppModel, T>, _ value: T) {
             if model[keyPath: keyPath] != value { model[keyPath: keyPath] = value }
         }
+
+        set(\.appLanguage, AppLanguage.from(stored: defaults.string(forKey: Keys.appLanguage)))
+        set(\.uiLanguage, Localization.active)
 
         set(\.status, StatusSummary.make(orca: orcaStatus, recording: isRecording))
         set(\.orcaNotice, orcaStatus?.notice)

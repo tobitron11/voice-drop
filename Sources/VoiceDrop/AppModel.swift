@@ -68,6 +68,7 @@ struct AppActions {
     var setTransparency: (Double) -> Void
     var setIconShown: (Bool) -> Void
     var setDebugSpeech: (Bool) -> Void
+    var setAppLanguage: (AppLanguage) -> Void
     var startHotkeyRecording: () -> Void
     var cancelHotkeyRecording: () -> Void
     var recheckOrca: () -> Void
@@ -81,7 +82,7 @@ struct AppActions {
     static func inert() -> AppActions { AppActions(
         chooseDestination: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
         chooseMicrophone: { _ in }, setPushToTalk: { _ in }, setTransparency: { _ in },
-        setIconShown: { _ in }, setDebugSpeech: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
+        setIconShown: { _ in }, setDebugSpeech: { _ in }, setAppLanguage: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
         openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {}, quit: {}) }
 }
 
@@ -116,6 +117,11 @@ final class AppModel: ObservableObject {
     @Published var permissions: [PermissionRow] = []
     @Published var debugSpeech = false
     @Published var page = SettingsPage.general
+    /// The chosen language of Voice Drop's own texts.
+    @Published var appLanguage = AppLanguage.system
+    /// The language the texts are in right now ("de" or "en"); changing it
+    /// redraws every view, which then reads its texts again.
+    @Published var uiLanguage = "de"
 
     let actions: AppActions
 
