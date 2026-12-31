@@ -76,11 +76,11 @@ final class Recorder {
         finalTimeout = chosenEngine.finalResultTimeout
         switch chosenEngine.makeRequest(
             language: language,
-            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error, segmentStart in
+            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error, settled in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self, self.session == current else { return }
-                        self.handleResult(text: text, isFinal: isFinal, error: error, segmentStart: segmentStart)
+                        self.handleResult(text: text, isFinal: isFinal, error: error, settled: settled)
                     }
                 }
             })
@@ -158,7 +158,7 @@ final class Recorder {
 
     // MARK: Private
 
-    private func handleResult(text: String?, isFinal: Bool, error: Error?, segmentStart: Double?) {
+    private func handleResult(text: String?, isFinal: Bool, error: Error?, settled: Bool) {
         if error is SpeechEngineFailure {
             FileLog.error("speech engine failed", error)
             cancel()
@@ -166,9 +166,9 @@ final class Recorder {
             return
         }
         if let text, !text.isEmpty {
-            accumulator.update(text, isFinal: isFinal, segmentStart: segmentStart)
+            accumulator.update(text, isFinal: isFinal, settled: settled)
             latestText = accumulator.text
-            SpeechDebugLog.result(source: "quick", isFinal: isFinal, start: segmentStart, incoming: text, accumulated: accumulator.text)
+            SpeechDebugLog.result(source: "quick", isFinal: isFinal, settled: settled, incoming: text, accumulated: accumulator.text)
         }
         if isFinal {
             deliver()
@@ -246,8 +246,8 @@ final class Recorder {
     }
 
     nonisolated static func makeResultHandler(
-        _ forward: @escaping @Sendable (String?, Bool, Error?, Double?) -> Void
-    ) -> @Sendable (String?, Bool, Error?, Double?) -> Void {
+        _ forward: @escaping @Sendable (String?, Bool, Error?, Bool) -> Void
+    ) -> @Sendable (String?, Bool, Error?, Bool) -> Void {
         forward
     }
 

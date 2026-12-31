@@ -116,9 +116,9 @@ final class SpeechStream {
     private func makeRequest(language: SpeechLanguage, id: Int) -> Result<SpeechRequest, Recorder.Problem> {
         engine().makeRequest(
             language: language,
-            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error, segmentStart in
+            onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error, settled in
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.handle(id: id, text: text, isFinal: isFinal, error: error, segmentStart: segmentStart) }
+                    MainActor.assumeIsolated { self?.handle(id: id, text: text, isFinal: isFinal, error: error, settled: settled) }
                 }
             })
     }
@@ -142,13 +142,13 @@ final class SpeechStream {
         onRequestStarted?(id)
     }
 
-    private func handle(id: Int, text: String?, isFinal: Bool, error: Error?, segmentStart: Double?) {
+    private func handle(id: Int, text: String?, isFinal: Bool, error: Error?, settled: Bool) {
         guard id == requestID else { return }
         var reportedFinal = false
         if let text, !text.isEmpty {
             hasText = true
-            accumulator.update(text, isFinal: isFinal, segmentStart: segmentStart)
-            SpeechDebugLog.result(source: "panel#\(id)", isFinal: isFinal, start: segmentStart, incoming: text, accumulated: accumulator.text)
+            accumulator.update(text, isFinal: isFinal, settled: settled)
+            SpeechDebugLog.result(source: "panel#\(id)", isFinal: isFinal, settled: settled, incoming: text, accumulated: accumulator.text)
             onText?(accumulator.text, isFinal, id)
             reportedFinal = isFinal
         }

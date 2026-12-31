@@ -1,27 +1,27 @@
 import Foundation
 
 /// Collects what a recognizer reports for one recording so that nothing said
-/// earlier is ever overwritten.
+/// earlier is ever overwritten, and nothing is said twice.
 ///
-/// A recognizer sends growing partial results, each one replacing the last
-/// (`"Ich"`, `"Ich gehe"`, `"Ich gehe nach"`). After a thought pause some
-/// recognizers start over and report only the new part, without calling the
-/// first part final. Taking the newest text as the whole transcript then loses
-/// everything before the pause. This type tells the two cases apart: a result
-/// that still agrees with the current partial is the same segment, one that
-/// does not starts a new segment and the old one is kept.
+/// How Apple's on-device recognizer behaves (seen in a speech log): while you
+/// speak it sends partial results that each replace the last, and it rewrites
+/// freely ("Eins" → "1.2" → "1 2,3"). After a pause it sends the part once
+/// more with its words timed ("settled"), then starts over and reports only
+/// what you say next, without ever calling the first part final.
 ///
-/// When in doubt it keeps both. A wrong "new segment" can repeat a few words;
-/// a wrong "same segment" would lose speech.
+/// So: partial results replace the current part, a settled or final result
+/// closes it, and the next result starts a new part. As a fallback for a
+/// restart without a settled result, a different text after a long silence
+/// also starts a new part.
 public struct TranscriptAccumulator: Equatable, Sendable {
-    /// Finished segments, joined by a space.
+    /// Closed parts, joined by a space.
     public private(set) var committed = ""
-    /// The segment still being refined.
+    /// The part still being refined.
     public private(set) var current = ""
-    /// Where the current segment starts in the audio, when the recognizer says.
-    private var currentStart: Double?
-    /// Where the very first segment of the recording starts.
-    private var firstStart: Double?
+    /// The last closed part, to drop the same settled result sent twice.
+    private var lastClosed = ""
+    /// When the last result with text arrived.
+    private var lastTime: Double?
 
     public init() {}
 
@@ -31,108 +31,72 @@ public struct TranscriptAccumulator: Equatable, Sendable {
     public mutating func reset() {
         committed = ""
         current = ""
-        currentStart = nil
-        firstStart = nil
+        lastClosed = ""
+        lastTime = nil
     }
 
-    /// A segment whose first word starts this much later than the one before
-    /// is a new segment: a revision never moves the start of its own text.
-    static let newSegmentGap = 0.5
+    /// A different text this long after the previous result is a fresh start.
+    /// Revisions arrive while you speak, well within this.
+    static let restartGap = 2.0
 
-    /// A result from the recognizer. An empty or punctuation-only one never
-    /// removes text. `segmentStart` is the audio time of the result's first
-    /// word (Apple reports it); nil when unknown.
-    public mutating func update(_ incoming: String, isFinal: Bool, segmentStart: Double? = nil) {
+    /// A result from the recognizer. `settled`: the recognizer has timed these
+    /// words, so this part is done (Apple). `at`: when it arrived (monotonic
+    /// seconds). An empty or punctuation-only result never removes text.
+    public mutating func update(
+        _ incoming: String, isFinal: Bool, settled: Bool = false,
+        at time: Double = ProcessInfo.processInfo.systemUptime
+    ) {
         let new = incoming.trimmingCharacters(in: .whitespacesAndNewlines)
+        let closes = isFinal || settled
         if !Self.words(new).isEmpty {
-            if !committed.isEmpty, !startsLaterThanTheRecording(segmentStart),
-               Self.holdsEverything(new, committed: committed, current: current, isFinal: isFinal) {
-                // The recognizer reported everything again (a cumulative final).
+            if current.isEmpty, settled, Self.words(new) == Self.words(lastClosed) {
+                // The same settled part again: already kept.
+                lastTime = time
+                return
+            }
+            if isFinal, !committed.isEmpty, Self.repeatsEverything(new, committed: committed) {
+                // The final reports the whole recording again.
                 committed = ""
                 current = new
-                currentStart = segmentStart
-                firstStart = segmentStart ?? firstStart
-            } else if current.isEmpty {
+            } else if current.isEmpty || closes {
                 current = new
-                currentStart = segmentStart
-                if firstStart == nil { firstStart = segmentStart }
-            } else if startsLater(segmentStart) || !Self.continues(current, new, isFinal: isFinal) {
+            } else if let lastTime, time - lastTime >= Self.restartGap, !Self.continues(current, new) {
                 committed = Self.join(committed, current)
                 current = new
-                currentStart = segmentStart
             } else {
                 current = new
-                if currentStart == nil { currentStart = segmentStart }
             }
+            lastTime = time
         }
-        if isFinal {
+        if closes, !current.isEmpty {
+            lastClosed = current
             committed = Self.join(committed, current)
             current = ""
-            currentStart = nil
         }
     }
 
-    /// A result that starts well after the recording's first word cannot be a
-    /// repeat of the whole recording.
-    private func startsLaterThanTheRecording(_ start: Double?) -> Bool {
-        guard let start, let firstStart else { return false }
-        return start - firstStart > Self.newSegmentGap
-    }
+    // MARK: Decisions
 
-    private func startsLater(_ start: Double?) -> Bool {
-        guard let start, let currentStart else { return false }
-        return start - currentStart > Self.newSegmentGap
-    }
-
-    // MARK: Decision
-
-    /// True when `new` is a newer version of `previous` and not a fresh start.
-    /// The words of `previous` must agree with the start of `new`. A recognizer
-    /// still revises the end of a longer partial, so a few words there may
-    /// differ; a short partial must agree completely. The final result of a
-    /// segment may also format what was said (numbers as digits), so it only
-    /// has to agree on about half.
-    static func continues(_ previous: String, _ new: String, isFinal: Bool = false) -> Bool {
+    /// After a long silence: is `new` a newer version of `previous` (it starts
+    /// with most of its words), or something new?
+    static func continues(_ previous: String, _ new: String) -> Bool {
         let old = words(previous)
         let fresh = words(new)
-        guard !old.isEmpty else { return true }
-        guard !fresh.isEmpty else { return true }
-        // Two different numbers are two different statements.
-        let oldNumbers = Set(old.filter { $0.contains(where: \.isNumber) })
-        let newNumbers = Set(fresh.filter { $0.contains(where: \.isNumber) })
-        if !oldNumbers.isEmpty, !newNumbers.isEmpty, oldNumbers != newNumbers { return false }
+        guard !old.isEmpty, !fresh.isEmpty else { return true }
         var agreeing = 0
         for (a, b) in zip(old, fresh) {
             guard similar(a, b) else { break }
             agreeing += 1
         }
-        let needed: Int
-        if isFinal {
-            // A final may format the middle ("um zehn Uhr" → "Um 10 Uhr."): the start and the end agree then.
-            var tail = 0
-            for (a, b) in zip(old.reversed(), fresh.reversed()) {
-                guard similar(a, b) else { break }
-                tail += 1
-            }
-            agreeing = min(old.count, fresh.count, agreeing + tail)
-            needed = max(1, (old.count + 1) / 2)
-        } else if old.count <= 3 {
-            needed = old.count
-        } else {
-            needed = old.count - old.count / 3
-        }
-        return agreeing >= needed
+        return agreeing >= max(1, old.count - old.count / 3)
     }
 
-    /// `new` repeats the committed text and then carries on with (a version of)
-    /// the current segment, so keeping all three would say everything twice.
-    private static func holdsEverything(_ new: String, committed: String, current: String, isFinal: Bool) -> Bool {
-        guard !committed.isEmpty else { return false }
+    /// A final that begins with everything already closed.
+    private static func repeatsEverything(_ new: String, committed: String) -> Bool {
         let t = words(new)
         let c = words(committed)
-        guard c.count <= t.count, zip(c, t).allSatisfy({ similar($0, $1) }) else { return false }
-        let rest = t.dropFirst(c.count).joined(separator: " ")
-        return current.isEmpty || continues(current, rest, isFinal: isFinal)
+        guard !c.isEmpty, c.count <= t.count else { return false }
+        return zip(c, t).allSatisfy { similar($0, $1) }
     }
 
     /// Lowercase words without punctuation.
@@ -142,12 +106,9 @@ public struct TranscriptAccumulator: Equatable, Sendable {
             .map(String.init)
     }
 
-    /// The same word, a word still being spoken ("ge" → "gehe"), or a
-    /// one-letter correction. Anything with a digit must match exactly: 2025
-    /// and 2026, or 12 and 120, are different numbers.
+    /// The same word, a word still being spoken ("ge" → "gehe"), or a one-letter correction.
     private static func similar(_ a: String, _ b: String) -> Bool {
         if a == b { return true }
-        if a.contains(where: \.isNumber) || b.contains(where: \.isNumber) { return false }
         let (short, long) = a.count <= b.count ? (a, b) : (b, a)
         if short.count >= 2, long.hasPrefix(short) { return true }
         guard short.count >= 4 else { return false }

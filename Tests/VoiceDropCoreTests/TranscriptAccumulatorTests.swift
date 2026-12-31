@@ -1,173 +1,111 @@
 import Testing
 @testable import VoiceDropCore
 
+/// One recognizer result: text, final, settled (Apple has timed the words), time.
+private struct R {
+    let text: String
+    var final = false
+    var settled = false
+    let at: Double
+}
+
+private func run(_ results: [R]) -> String {
+    var a = TranscriptAccumulator()
+    for r in results { a.update(r.text, isFinal: r.final, settled: r.settled, at: r.at) }
+    return a.text
+}
+
 @Suite struct TranscriptAccumulatorTests {
-    private func run(_ steps: [(String, Bool)]) -> String {
-        var a = TranscriptAccumulator()
-        for (text, isFinal) in steps { a.update(text, isFinal: isFinal) }
-        return a.text
+    // MARK: Apple's real behavior (from a speech log, 2026-12-31)
+
+    @Test func replayOfARealRecordingHasNoRepeats() {
+        // Spoken: "eins zwei drei … vier fünf sechs … sieben acht neun zehn", with pauses.
+        // Apple rewrites the numbers while you speak, then repeats each part once
+        // with timed words (settled), then starts over with only the new part.
+        let log: [R] = [
+            R(text: "Eins", at: 25.375), R(text: "1.2", at: 25.774), R(text: "1 2,3", at: 26.271),
+            R(text: "1 2,3", settled: true, at: 27.965),
+            R(text: "Vier", at: 31.074), R(text: "45", at: 31.575), R(text: "4 5,6", at: 31.773),
+            R(text: "4 5,6", settled: true, at: 35.167),
+            R(text: "Sieben", at: 35.885), R(text: "78", at: 37.369), R(text: "7 8,9", at: 38.968),
+            R(text: "789 zehn", at: 40.174),
+            R(text: "789 zehn", settled: true, at: 41.866),
+        ]
+        #expect(run(log) == "1 2,3 4 5,6 789 zehn")
     }
 
-    @Test func growingPartialsReplaceEachOther() {
-        #expect(run([("Hallo", false), ("Hallo Welt", false), ("Hallo Welt wie geht", false)]) == "Hallo Welt wie geht")
+    @Test func revisionsWhileSpeakingReplaceEvenWhenTheWordsChange() {
+        #expect(run([R(text: "Eins", at: 0), R(text: "1.2", at: 0.4), R(text: "1 2,3", at: 0.9)]) == "1 2,3")
+        #expect(run([R(text: "Ich gehe nach Haus", at: 0), R(text: "Ich gehe nach Hause", at: 0.5)]) == "Ich gehe nach Hause")
     }
 
-    @Test func aRestartAfterAPauseIsAppended() {
-        // The recognizer starts over after a thought pause: only the new part arrives.
-        let r = run([("Ich gehe jetzt nach Hause", false), ("und dann esse ich", false), ("und dann esse ich etwas", false)])
-        #expect(r == "Ich gehe jetzt nach Hause und dann esse ich etwas")
+    @Test func aSettledResultClosesItsPartAndTheNextIsAppended() {
+        let r = run([
+            R(text: "Test", at: 0), R(text: "Test", settled: true, at: 1.5),
+            R(text: "Noch mal Test", at: 3.0), R(text: "Noch mal Test", settled: true, at: 4.2),
+            R(text: "Hallo", at: 6.0),
+        ])
+        #expect(r == "Test Noch mal Test Hallo")
     }
 
-    @Test func aRestartWithTheSameFirstWordIsStillAppended() {
-        let r = run([("Ich gehe nach Hause", false), ("Ich möchte noch essen", false)])
-        #expect(r == "Ich gehe nach Hause Ich möchte noch essen")
+    @Test func theSameSettledResultTwiceIsKeptOnce() {
+        let r = run([R(text: "Hallo Welt", at: 0), R(text: "Hallo Welt", settled: true, at: 1),
+                     R(text: "Hallo Welt", settled: true, at: 1.1)])
+        #expect(r == "Hallo Welt")
     }
 
-    @Test func shortRestartIsAppendedToo() {
-        #expect(run([("Hallo", false), ("Wie geht es dir", false)]) == "Hallo Wie geht es dir")
+    // MARK: Fallback: a restart without a settled result
+
+    @Test func aDifferentTextAfterALongSilenceIsAppended() {
+        let r = run([R(text: "Ich gehe jetzt nach Hause", at: 0), R(text: "und dann esse ich", at: 4.0)])
+        #expect(r == "Ich gehe jetzt nach Hause und dann esse ich")
     }
 
-    @Test func aTailRevisionReplaces() {
-        let r = run([("Ich gehe jetzt nach Haus", false), ("Ich gehe jetzt nach Hause", false)])
+    @Test func aGrowingTextAfterALongSilenceIsStillARevision() {
+        let r = run([R(text: "Ich gehe jetzt", at: 0), R(text: "Ich gehe jetzt nach Hause", at: 3.0)])
         #expect(r == "Ich gehe jetzt nach Hause")
     }
 
-    @Test func punctuationAndCaseAreAnEarlyRevision() {
-        #expect(run([("hallo welt", false), ("Hallo, Welt.", false)]) == "Hallo, Welt.")
+    @Test func aDifferentTextRightAwayIsARevision() {
+        #expect(run([R(text: "Sieben", at: 0), R(text: "78", at: 1.5)]) == "78")
     }
 
-    @Test func aPartialWordGrows() {
-        #expect(run([("Ich ge", false), ("Ich gehe", false)]) == "Ich gehe")
+    // MARK: Finals
+
+    @Test func aFinalWithOnlyTheLastPartIsAppended() {
+        let r = run([R(text: "Erster Teil", at: 0), R(text: "Erster Teil", settled: true, at: 1),
+                     R(text: "Zweiter Teil", at: 3), R(text: "Zweiter Teil.", final: true, at: 4)])
+        #expect(r == "Erster Teil Zweiter Teil.")
     }
 
-    @Test func aFinalCommitsAndTheNextSegmentIsAppended() {
-        let r = run([("Erster Teil", true), ("Zweiter Teil", false), ("Zweiter Teil hier", true)])
-        #expect(r == "Erster Teil Zweiter Teil hier")
+    @Test func aFinalThatRepeatsEverythingReplacesIt() {
+        let r = run([R(text: "Wir treffen uns morgen", at: 0), R(text: "Wir treffen uns morgen", settled: true, at: 1),
+                     R(text: "um zehn Uhr", at: 3), R(text: "Wir treffen uns morgen um 10 Uhr.", final: true, at: 4)])
+        #expect(r == "Wir treffen uns morgen um 10 Uhr.")
     }
 
-    @Test func aCumulativeFinalDoesNotDuplicateEarlierSegments() {
-        // After a restart the final holds the whole sentence again.
-        let r = run([("Wir treffen uns morgen", false), ("um zehn Uhr", false), ("Wir treffen uns morgen um zehn Uhr", true)])
-        #expect(r == "Wir treffen uns morgen um zehn Uhr")
+    @Test func aFinalFormattingTheCurrentPartReplacesIt() {
+        #expect(run([R(text: "um zehn Uhr", at: 0), R(text: "Um 10 Uhr.", final: true, at: 0.6)]) == "Um 10 Uhr.")
     }
 
-    @Test func emptyUpdatesNeverWipeText() {
-        #expect(run([("Hallo Welt", false), ("", false), ("", true)]) == "Hallo Welt")
+    // MARK: Never lose text
+
+    @Test func emptyAndPunctuationOnlyResultsChangeNothing() {
+        #expect(run([R(text: "Hallo Welt", at: 0), R(text: "", at: 0.2), R(text: "", final: true, at: 0.4)]) == "Hallo Welt")
+        #expect(run([R(text: "Bitte anrufen", at: 0), R(text: ".", final: true, at: 0.3)]) == "Bitte anrufen")
+        #expect(run([R(text: "Bitte anrufen", at: 0), R(text: "…", at: 0.2), R(text: "Bitte anrufen heute", at: 0.5)]) == "Bitte anrufen heute")
     }
 
-    @Test func nothingIsEverLostAcrossManyPauses() {
-        let parts = ["Das ist der erste Satz", "Und hier kommt der zweite", "Zum Schluss noch ein dritter"]
-        var a = TranscriptAccumulator()
-        for part in parts {
-            for words in part.split(separator: " ").indices {
-                a.update(part.split(separator: " ").prefix(words + 1).joined(separator: " "), isFinal: false)
-            }
-        }
-        #expect(a.text == parts.joined(separator: " "))
+    @Test func localEngineCumulativeTextJustGrows() {
+        let r = run([R(text: "Am Strand.", at: 0), R(text: "Am Strand. Der Badeanzug?", at: 3),
+                     R(text: "Am Strand. Der Badeanzug? Die Badehose.", final: true, at: 6)])
+        #expect(r == "Am Strand. Der Badeanzug? Die Badehose.")
     }
 
     @Test func resetStartsOver() {
         var a = TranscriptAccumulator()
-        a.update("Hallo", isFinal: true)
+        a.update("Hallo", isFinal: true, at: 0)
         a.reset()
         #expect(a.text == "")
-    }
-
-    @Test func localEngineCumulativeTextJustGrows() {
-        let r = run([("Am Strand.", false), ("Am Strand. Der Badeanzug?", false), ("Am Strand. Der Badeanzug? Die Badehose.", true)])
-        #expect(r == "Am Strand. Der Badeanzug? Die Badehose.")
-    }
-
-    // MARK: Cases from the review
-
-    @Test func aCumulativeResultMustHoldTheCurrentSegmentToo() {
-        // "Ja" is committed, then a different sentence is current. A new
-        // result that starts with "Ja" but does not hold that sentence must
-        // not make it disappear.
-        let r = run([("Ja", true), ("Wir treffen uns morgen", false), ("Ja und danach essen wir", false)])
-        #expect(r.contains("Wir treffen uns morgen"))
-        #expect(r.contains("Ja und danach essen wir"))
-    }
-
-    @Test func aFinalWithFormattedNumbersReplacesTheLastPartial() {
-        // Apple's final writes numbers as digits; that is the same segment, not a restart.
-        let r = run([("Ich komme um zehn Uhr", false), ("Ich komme um 10 Uhr", true)])
-        #expect(r == "Ich komme um 10 Uhr")
-    }
-
-    @Test func aFinalWithPunctuationAndCapitalsReplacesTheLastPartial() {
-        #expect(run([("ich gehe nach hause", false), ("Ich gehe nach Hause.", true)]) == "Ich gehe nach Hause.")
-    }
-
-    @Test func aShortRestartSharingTheOpeningIsKept() {
-        let r = run([("Ich möchte gehen", false), ("Ich möchte bleiben", false)])
-        #expect(r == "Ich möchte gehen Ich möchte bleiben")
-    }
-
-    @Test func aShorterResultAfterAPauseDoesNotEraseTheLongerOne() {
-        #expect(run([("Das ist wichtig", false), ("Das ist", false)]) == "Das ist wichtig Das ist")
-    }
-
-    @Test func punctuationOnlyResultsChangeNothing() {
-        #expect(run([("Bitte morgen anrufen", false), (".", true)]) == "Bitte morgen anrufen")
-        #expect(run([("Bitte morgen anrufen", false), ("…", false), ("Bitte morgen anrufen heute", false)]) == "Bitte morgen anrufen heute")
-    }
-
-    @Test func differentNumbersAreNeverMerged() {
-        #expect(run([("im Jahr 2025", false), ("im Jahr 2026", false)]) == "im Jahr 2025 im Jahr 2026")
-        #expect(run([("das kostet 12", false), ("das kostet 120", false)]) == "das kostet 12 das kostet 120")
-    }
-
-    // MARK: Segment timing
-
-    @Test func aLaterFirstSegmentMeansAnewStartEvenWithTheSameWords() {
-        var a = TranscriptAccumulator()
-        a.update("Ich gehe nach Hause", isFinal: false, segmentStart: 0.4)
-        a.update("Ich gehe nach Hause jetzt", isFinal: false, segmentStart: 0.4)
-        // After the pause the recognizer reports only the new part, starting 3.1 s into the audio.
-        a.update("Ich gehe nach Hause", isFinal: false, segmentStart: 3.1)
-        #expect(a.text == "Ich gehe nach Hause jetzt Ich gehe nach Hause")
-    }
-
-    @Test func aSteadyFirstSegmentIsARevision() {
-        var a = TranscriptAccumulator()
-        a.update("Ich gehe nach Haus", isFinal: false, segmentStart: 0.4)
-        a.update("Ich gehe nach Hause", isFinal: false, segmentStart: 0.5)
-        #expect(a.text == "Ich gehe nach Hause")
-    }
-
-    @Test func missingTimingFallsBackToTheText() {
-        var a = TranscriptAccumulator()
-        a.update("Hallo Welt", isFinal: false, segmentStart: nil)
-        a.update("Wie geht es dir", isFinal: false, segmentStart: nil)
-        #expect(a.text == "Hallo Welt Wie geht es dir")
-    }
-
-    // MARK: Second review
-
-    @Test func aCumulativeFormattedFinalAfterARestartDoesNotDuplicate() {
-        var a = TranscriptAccumulator()
-        a.update("Hallo zusammen", isFinal: false, segmentStart: 0.4)
-        a.update("Ich komme um zehn Uhr", isFinal: false, segmentStart: 4.0)
-        a.update("Hallo zusammen. Ich komme um 10 Uhr.", isFinal: true, segmentStart: 0.4)
-        #expect(a.text == "Hallo zusammen. Ich komme um 10 Uhr.")
-    }
-
-    @Test func aResultThatStartsMuchLaterIsNeverACumulativeRepeat() {
-        var a = TranscriptAccumulator()
-        a.update("Ja", isFinal: false, segmentStart: 0.4)
-        a.update("Bitte morgen anrufen", isFinal: false, segmentStart: 3.0)
-        a.update("Ja bitte morgen anrufen", isFinal: false, segmentStart: 8.0)
-        #expect(a.text == "Ja Bitte morgen anrufen Ja bitte morgen anrufen")
-    }
-
-    @Test func aFinalThatFormatsANumberAtTheStartReplacesThePartial() {
-        #expect(run([("zehn Uhr", false), ("10 Uhr.", true)]) == "10 Uhr.")
-        #expect(run([("um zehn Uhr", false), ("Um 10 Uhr.", true)]) == "Um 10 Uhr.")
-    }
-
-    @Test func differingNumbersAreNeverACorrection() {
-        #expect(run([("im Jahr 2025", false), ("im Jahr 2026", true)]) == "im Jahr 2025 im Jahr 2026")
-        #expect(run([("Das kostet jetzt 12", false), ("Das kostet jetzt 120", false)]) == "Das kostet jetzt 12 Das kostet jetzt 120")
     }
 }

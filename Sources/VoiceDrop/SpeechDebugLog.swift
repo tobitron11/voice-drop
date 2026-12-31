@@ -13,11 +13,10 @@ enum SpeechDebugLog {
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "debugSpeech") }
 
     /// One recognizer result and the accumulated text after it.
-    static func result(source: String, isFinal: Bool, start: Double?, incoming: String?, accumulated: String) {
+    static func result(source: String, isFinal: Bool, settled: Bool, incoming: String?, accumulated: String) {
         guard enabled else { return }
         let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withTime, .withFractionalSeconds, .withColonSeparatorInTime])
-        let t = start.map { String(format: "%.2f", $0) } ?? "-"
-        write("\(stamp) \(source) final=\(isFinal ? 1 : 0) start=\(t) in=\(quote(incoming ?? "<nil>")) out=\(quote(accumulated))\n")
+        write("\(stamp) \(source) final=\(isFinal ? 1 : 0) settled=\(settled ? 1 : 0) in=\(quote(incoming ?? "<nil>")) out=\(quote(accumulated))\n")
     }
 
     /// A marker line: a request started or ended.
