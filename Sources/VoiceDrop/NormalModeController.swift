@@ -12,6 +12,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         var destinationLabel: () -> String
         var showDestinations: (NSView) -> Void
         var language: () -> SpeechLanguage
+        var engine: () -> SpeechEngine
         var deviceUID: () -> String?
         /// Sends the body; the result is the destination label or a German error.
         var send: (DropMachine.InboxText, @escaping @MainActor (Result<String, SendFailure>) -> Void) -> Void
@@ -306,7 +307,13 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         textView.needsDisplay = true
     }
 
+    /// The app is quitting: stop listening and release the recognizer.
+    func shutdownSpeech() {
+        stream.cancel()
+    }
+
     private func wireStream() {
+        stream.engine = hooks.engine
         stream.onRequestStarted = { [weak self] id in
             guard let self else { return }
             self.activeRequest = id
