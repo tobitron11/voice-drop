@@ -1,0 +1,578 @@
+import AppKit
+import UniformTypeIdentifiers
+import VoiceDropCore
+
+/// Normal Mode: the quick-entry panel a tap on the hotkey opens. Text from
+/// speech and typing, image attachments, a destination chip, Enter to send.
+@MainActor
+final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate, PanelInputDelegate {
+    struct SendFailure: Error { let message: String }
+
+    struct Hooks {
+        var destinationLabel: () -> String
+        var showDestinations: (NSView) -> Void
+        var language: () -> SpeechLanguage
+        var deviceUID: () -> String?
+        /// Sends the body; the result is the destination label or a German error.
+        var send: (DropMachine.InboxText, @escaping @MainActor (Result<String, SendFailure>) -> Void) -> Void
+        /// The panel is gone. `sentTo` is the label when it sent.
+        var closed: (_ sentTo: String?) -> Void
+    }
+
+    private struct Attachment {
+        let item: AttachmentStore.Item
+        let thumbnail: NSImage?
+        let title: String
+        var writtenPath: String?
+    }
+
+    private let hooks: Hooks
+    private let defaults = UserDefaults.standard
+    private let panel = QuickEntryPanel()
+    private let stream = SpeechStream()
+    private var mic: PanelMic
+
+    // Views
+    private let background = PanelBackground()
+    private let dropView = DropView()
+    private let chip = ChipView()
+    private let thumbs = NSStackView()
+    private let scroll = NSScrollView()
+    private let textView = PanelTextView()
+    private var textHeight: NSLayoutConstraint!
+    private let message = NSTextField(wrappingLabelWithString: "")
+    private let micButton = HoldButton()
+    private let lockButton = NSButton()
+    private let waveform = WaveformView()
+    private let plusButton = NSButton()
+    private let sendButton = NSButton()
+
+    // State
+    private var attachments: [Attachment] = []
+    private var previousApp: NSRunningApplication?
+    private var sending = false
+    private var closedAlready = false
+    private var escArmed = false
+    private var settingFrame = false
+
+    // Where speech goes: the current request's text sits at anchor..<anchor+inserted (UTF-16).
+    private var anchor = 0
+    private var inserted = 0
+    private var activeRequest: Int?
+    private var pendingAnchor: Int?
+    private var applyingSpeech = false
+
+    private let width: CGFloat = 560
+
+    init(hooks: Hooks) {
+        self.hooks = hooks
+        mic = PanelMic(locked: UserDefaults.standard.bool(forKey: PanelMic.defaultsKey))
+        super.init()
+        buildViews()
+        wireStream()
+    }
+
+    // MARK: Open and close
+
+    func open() {
+        previousApp = NSWorkspace.shared.frontmostApplication
+        chip.title = "→ " + hooks.destinationLabel()
+        updateMicUI()
+        updateTextHeight(resize: false)
+        place()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(textView)
+        apply(mic.onOpen())
+    }
+
+    /// The hotkey went down or up while the panel is open: push-to-talk.
+    func hotkey(down: Bool) {
+        apply(down ? mic.beginHold(.hotkey) : mic.endHold(.hotkey))
+    }
+
+    func destinationChanged() {
+        chip.title = "→ " + hooks.destinationLabel()
+        resizeKeepingTop()
+    }
+
+    private func close(sentTo label: String?) {
+        guard !closedAlready else { return }
+        closedAlready = true
+        _ = mic.close()
+        stream.cancel()
+        if label == nil {
+            // Discarded: files written for a failed send go too.
+            for path in attachments.compactMap(\.writtenPath) { unlink(path) }
+        }
+        panel.orderOut(nil)
+        if NSApp.isActive, let previousApp, previousApp != NSRunningApplication.current {
+            previousApp.activate()
+        }
+        hooks.closed(label)
+    }
+
+    // MARK: PanelInputDelegate
+
+    func panelSend() {
+        guard !sending else { return }
+        let pending = attachments.indices.filter { attachments[$0].writtenPath == nil }
+        if !pending.isEmpty {
+            do {
+                let paths = try AttachmentStore.write(
+                    pending.map { attachments[$0].item },
+                    to: Attachments.directory(home: NSHomeDirectory()), date: Date())
+                for (index, path) in zip(pending, paths) { attachments[index].writtenPath = path }
+            } catch {
+                FileLog.error("attachment not written", error)
+                return showMessage("Anhang konnte nicht gespeichert werden.", error: true)
+            }
+        }
+        guard let body = MessageBody.compose(text: textView.string, attachmentPaths: attachments.compactMap(\.writtenPath))
+        else { return showMessage("Nichts zu senden.", error: false) }
+
+        // Recording stops; what is in the field is what goes out.
+        _ = mic.close()
+        stream.cancel()
+        updateMicUI()
+        sending = true
+        sendButton.isEnabled = false
+        showMessage("Sende…", error: false)
+        hooks.send(DropMachine.InboxText(body)) { [weak self] result in
+            guard let self else { return }
+            self.sending = false
+            self.sendButton.isEnabled = true
+            switch result {
+            case .success(let label):
+                self.close(sentTo: label)
+            case .failure(let failure):
+                self.showMessage("✗ " + failure.message, error: true)
+                self.mic = PanelMic(locked: self.mic.locked)  // usable again, but not recording
+                self.updateMicUI()
+            }
+        }
+    }
+
+    func panelEscape() {
+        if MessageBody.needsDiscardConfirm(textView.string) && !escArmed {
+            escArmed = true
+            showMessage("Esc noch einmal: Text verwerfen.", error: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.escArmed else { return }
+                    self.escArmed = false
+                    self.hideMessage()
+                }
+            }
+            return
+        }
+        close(sentTo: nil)
+    }
+
+    func panelCanTakeAttachments(from pasteboard: NSPasteboard) -> Bool {
+        if hasFileURLs(pasteboard) { return true }
+        if pasteboard.string(forType: .string) != nil { return false }
+        return pasteboard.availableType(from: Self.imageTypes) != nil
+    }
+
+    func panelTakeAttachments(from pasteboard: NSPasteboard) -> Bool {
+        if hasFileURLs(pasteboard) {
+            let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            var refused = 0
+            for url in urls {
+                guard let ext = Attachments.normalizedExtension(url.pathExtension),
+                      let data = try? Data(contentsOf: url)
+                else {
+                    refused += 1
+                    continue
+                }
+                add(AttachmentStore.Item(data: data, ext: ext), title: url.lastPathComponent)
+            }
+            if refused > 0 { showMessage("Nur Bilder (png, jpg, heic, gif) und PDF.", error: true) }
+            return true
+        }
+        if pasteboard.string(forType: .string) != nil { return false }
+        if let data = pasteboard.data(forType: .png) {
+            add(.init(data: data, ext: "png"), title: "Bild")
+            return true
+        }
+        if let data = pasteboard.data(forType: .tiff),
+           let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
+            add(.init(data: png, ext: "png"), title: "Bild")
+            return true
+        }
+        if let data = pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.heic.identifier)) {
+            add(.init(data: data, ext: "heic"), title: "Bild")
+            return true
+        }
+        if let data = pasteboard.data(forType: .pdf) {
+            add(.init(data: data, ext: "pdf"), title: "PDF")
+            return true
+        }
+        return false
+    }
+
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [
+        .png, .tiff, .pdf, NSPasteboard.PasteboardType(UTType.heic.identifier),
+    ]
+
+    private func hasFileURLs(_ pasteboard: NSPasteboard) -> Bool {
+        pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    }
+
+    // MARK: Attachments
+
+    private func add(_ item: AttachmentStore.Item, title: String) {
+        attachments.append(Attachment(item: item, thumbnail: NSImage(data: item.data), title: title, writtenPath: nil))
+        hideMessage()
+        rebuildThumbnails()
+    }
+
+    private func remove(at index: Int) {
+        guard attachments.indices.contains(index) else { return }
+        if let path = attachments[index].writtenPath { unlink(path) }
+        attachments.remove(at: index)
+        rebuildThumbnails()
+    }
+
+    private func rebuildThumbnails() {
+        thumbs.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (index, attachment) in attachments.enumerated() {
+            let view = ThumbnailView(image: attachment.thumbnail, title: attachment.title)
+            view.onRemove = { [weak self] in self?.remove(at: index) }
+            thumbs.addArrangedSubview(view)
+        }
+        thumbs.isHidden = attachments.isEmpty
+        resizeKeepingTop()
+    }
+
+    @objc private func pickFiles() {
+        let open = NSOpenPanel()
+        open.allowsMultipleSelection = true
+        open.canChooseDirectories = false
+        open.allowedContentTypes = [.png, .jpeg, .heic, .gif, .pdf]
+        open.level = .modalPanel
+        NSApp.activate(ignoringOtherApps: true)
+        open.begin { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if response == .OK {
+                    for url in open.urls {
+                        guard let ext = Attachments.normalizedExtension(url.pathExtension),
+                              let data = try? Data(contentsOf: url) else { continue }
+                        self.add(.init(data: data, ext: ext), title: url.lastPathComponent)
+                    }
+                }
+                self.panel.makeKeyAndOrderFront(nil)
+                self.panel.makeFirstResponder(self.textView)
+            }
+        }
+    }
+
+    // MARK: Mic
+
+    private func apply(_ change: PanelMic.Change?) {
+        switch change {
+        case .start?:
+            hideMessage()
+            pendingAnchor = textView.selectedRange().location
+            if !stream.start(language: hooks.language(), deviceUID: hooks.deviceUID()) {
+                pendingAnchor = nil
+            }
+        case .stop?:
+            stream.stop()
+        case nil:
+            break
+        }
+        updateMicUI()
+    }
+
+    @objc private func toggleLock() {
+        apply(mic.toggleLock())
+        defaults.set(mic.locked, forKey: PanelMic.defaultsKey)
+        panel.makeFirstResponder(textView)
+    }
+
+    private func updateMicUI() {
+        let recording = mic.isRecording && stream.isRunning
+        let symbol = mic.locked && mic.paused ? "mic.slash" : (recording ? "mic.fill" : "mic")
+        micButton.image = Symbols.image(symbol, "Mikrofon")
+        micButton.contentTintColor = recording ? .systemRed : .secondaryLabelColor
+        micButton.toolTip = mic.locked ? "Klicken: Pause oder weiter" : "Halten zum Sprechen (oder den Hotkey halten)"
+        lockButton.image = Symbols.image(mic.locked ? "lock.fill" : "lock.open", "Mikrofon sperren", size: 12)
+        lockButton.contentTintColor = mic.locked ? .controlAccentColor : .tertiaryLabelColor
+        lockButton.toolTip = mic.locked ? "Gesperrt: nimmt dauerhaft auf. Klicken zum Entsperren." : "Sperren: dauerhaft aufnehmen"
+        waveform.active = recording
+        textView.placeholder = mic.locked || recording ? "Sprechen oder tippen…" : "Tippen, oder Mikrofon halten zum Sprechen…"
+        textView.needsDisplay = true
+    }
+
+    private func wireStream() {
+        stream.onRequestStarted = { [weak self] id in
+            guard let self else { return }
+            self.activeRequest = id
+            if let p = self.pendingAnchor {
+                self.anchor = p
+                self.pendingAnchor = nil
+            }
+            self.inserted = 0
+            self.updateMicUI()
+        }
+        stream.onText = { [weak self] text, isFinal, id in
+            guard let self, id == self.activeRequest else { return }
+            // An empty final only ends the request; it must not wipe the text shown so far.
+            if !text.isEmpty { self.insertSpeech(text) }
+            if isFinal {
+                self.anchor += self.inserted
+                self.inserted = 0
+            }
+        }
+        stream.onLevel = { [weak self] level in self?.waveform.push(level) }
+        stream.onError = { [weak self] message in
+            self?.showMessage("✗ " + message, error: true)
+            self?.updateMicUI()
+        }
+    }
+
+    /// Replaces this request's text so far with the newest version.
+    private func insertSpeech(_ text: String) {
+        guard let storage = textView.textStorage else { return }
+        let length = storage.length
+        anchor = min(anchor, length)
+        inserted = min(inserted, length - anchor)
+        let before = anchor > 0 ? (storage.string as NSString).character(at: anchor - 1) : 0x20
+        let needsSpace = !text.isEmpty && !(CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(before) ?? " "))
+        let piece = (needsSpace ? " " : "") + text
+        let old = NSRange(location: anchor, length: inserted)
+        let cursor = textView.selectedRange()
+        let cursorWasInPiece = cursor.length == 0 && cursor.location >= old.location && cursor.location <= NSMaxRange(old)
+
+        applyingSpeech = true
+        storage.replaceCharacters(in: old, with: NSAttributedString(string: piece, attributes: textView.typingAttributes))
+        applyingSpeech = false
+        inserted = (piece as NSString).length
+        if cursorWasInPiece {
+            textView.setSelectedRange(NSRange(location: anchor + inserted, length: 0))
+        }
+        textView.scrollRangeToVisible(textView.selectedRange())
+        updateTextHeight(resize: true)
+    }
+
+    // MARK: NSTextViewDelegate
+
+    func textDidChange(_ notification: Notification) {
+        guard !applyingSpeech else { return }
+        // A user edit: keep the speech text as it is now and continue at the cursor.
+        inserted = 0
+        anchor = textView.selectedRange().location
+        if stream.isRunning {
+            pendingAnchor = anchor
+            stream.restartRequest()
+        }
+        escArmed = false
+        if !sending { hideMessage() }
+        updateTextHeight(resize: true)
+    }
+
+    // MARK: Layout
+
+    private func buildViews() {
+        panel.delegate = self
+        background.material = .popover
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.maskImage = Self.roundedMask(radius: 16)
+        panel.contentView = background
+
+        dropView.inputDelegate = self
+        dropView.registerForDraggedTypes([.fileURL] + Self.imageTypes)
+        dropView.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(dropView)
+
+        chip.onClick = { [weak self] view in self?.hooks.showDestinations(view) }
+
+        thumbs.orientation = .horizontal
+        thumbs.spacing = 8
+        thumbs.isHidden = true
+
+        textView.inputDelegate = self
+        textView.delegate = self
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.font = .systemFont(ofSize: 15)
+        textView.textColor = .labelColor
+        textView.drawsBackground = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.textContainerInset = NSSize(width: 0, height: 4)
+        textView.frame = NSRect(x: 0, y: 0, width: width - 28, height: 26)
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.typingAttributes = [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.labelColor]
+        textView.registerForDraggedTypes([.fileURL] + Self.imageTypes)
+        scroll.documentView = textView
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        textHeight = scroll.heightAnchor.constraint(equalToConstant: 26)
+        textHeight.isActive = true
+
+        message.font = .systemFont(ofSize: 11)
+        message.isHidden = true
+
+        micButton.bezelStyle = .regularSquare
+        micButton.isBordered = false
+        micButton.setButtonType(.momentaryChange)
+        micButton.onDown = { [weak self] in
+            guard let self else { return }
+            self.apply(self.mic.beginHold(.button))
+        }
+        micButton.onUp = { [weak self] heldFor in
+            guard let self else { return }
+            self.apply(self.mic.endHold(.button))
+            if heldFor < SendPolicy.minimumHold { self.apply(self.mic.clickMic()) }
+            self.panel.makeFirstResponder(self.textView)
+        }
+
+        for (button, symbol, action, tip) in [
+            (lockButton, "lock.open", #selector(toggleLock), "Sperren"),
+            (plusButton, "plus", #selector(pickFiles), "Bild oder PDF anhängen"),
+            (sendButton, "arrow.up.circle.fill", #selector(sendTapped), "Senden (Enter)"),
+        ] {
+            button.bezelStyle = .regularSquare
+            button.isBordered = false
+            button.image = Symbols.image(symbol, tip)
+            button.target = self
+            button.action = action
+            button.toolTip = tip
+        }
+        sendButton.image = Symbols.image("arrow.up.circle.fill", "Senden", size: 20)
+        sendButton.contentTintColor = .controlAccentColor
+        plusButton.contentTintColor = .secondaryLabelColor
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let row = NSStackView(views: [micButton, waveform, lockButton, plusButton, spacer, sendButton])
+        row.orientation = .horizontal
+        row.spacing = 8
+
+        let chipRow = NSStackView(views: [chip, NSView()])
+        chipRow.orientation = .horizontal
+
+        let stack = NSStackView(views: [chipRow, thumbs, scroll, message, row])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 10, right: 14)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        dropView.addSubview(stack)
+
+        let inner = width - 28
+        NSLayoutConstraint.activate([
+            dropView.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            dropView.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            dropView.topAnchor.constraint(equalTo: background.topAnchor),
+            dropView.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: dropView.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: dropView.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: dropView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: dropView.bottomAnchor),
+            dropView.widthAnchor.constraint(equalToConstant: width),
+            chipRow.widthAnchor.constraint(equalToConstant: inner),
+            scroll.widthAnchor.constraint(equalToConstant: inner),
+            message.widthAnchor.constraint(equalToConstant: inner),
+            row.widthAnchor.constraint(equalToConstant: inner),
+        ])
+        message.preferredMaxLayoutWidth = inner
+    }
+
+    @objc private func sendTapped() { panelSend() }
+
+    private func showMessage(_ text: String, error: Bool) {
+        message.stringValue = text
+        message.textColor = error ? .systemRed : .secondaryLabelColor
+        message.isHidden = false
+        resizeKeepingTop()
+    }
+
+    private func hideMessage() {
+        guard !message.isHidden else { return }
+        message.isHidden = true
+        resizeKeepingTop()
+    }
+
+    /// 1 line when empty, growing to about 6, then it scrolls.
+    private func updateTextHeight(resize: Bool) {
+        guard let layout = textView.layoutManager, let container = textView.textContainer else { return }
+        layout.ensureLayout(for: container)
+        let font = textView.font ?? .systemFont(ofSize: 15)
+        let line = layout.defaultLineHeight(for: font)
+        let insets = textView.textContainerInset.height * 2
+        let used = layout.usedRect(for: container).height
+        let height = min(max(used, line), line * 6) + insets
+        if abs(textHeight.constant - height) > 0.5 {
+            textHeight.constant = ceil(height)
+            if resize { resizeKeepingTop() }
+        }
+    }
+
+    private func resizeKeepingTop() {
+        background.layoutSubtreeIfNeeded()
+        let size = background.fittingSize
+        let top = panel.frame.maxY
+        setFrame(NSRect(x: panel.frame.minX, y: top - size.height, width: size.width, height: size.height))
+    }
+
+    private func setFrame(_ frame: NSRect) {
+        settingFrame = true
+        panel.setFrame(frame, display: true)
+        panel.invalidateShadow()
+        settingFrame = false
+    }
+
+    // MARK: Placement
+
+    private func activeScreen() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    }
+
+    private static func screenID(_ screen: NSScreen) -> String {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "main"
+    }
+
+    private func place() {
+        background.layoutSubtreeIfNeeded()
+        let size = background.fittingSize
+        guard let screen = activeScreen() else { return }
+        let v = screen.visibleFrame
+        let saved = (defaults.dictionary(forKey: PanelPlacement.defaultsKey) as? [String: String])?[Self.screenID(screen)]
+        let topLeft = PanelPlacement.topLeft(
+            saved: PanelPlacement.decode(saved), width: size.width, height: size.height,
+            visible: .init(x: v.minX, y: v.minY, width: v.width, height: v.height))
+        setFrame(NSRect(x: topLeft.x, y: topLeft.y - size.height, width: size.width, height: size.height))
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !settingFrame, let screen = panel.screen else { return }
+        var all = defaults.dictionary(forKey: PanelPlacement.defaultsKey) as? [String: String] ?? [:]
+        all[Self.screenID(screen)] = PanelPlacement.encode(.init(x: panel.frame.minX, y: panel.frame.maxY))
+        defaults.set(all, forKey: PanelPlacement.defaultsKey)
+    }
+
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+}

@@ -70,12 +70,59 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .finishRecording:
             recorder.finish()
         case .send(let text):
-            send(text)
+            send(text) { [weak self] result in
+                switch result {
+                case .success(let label): self?.dispatch(.sendSucceeded(label: label))
+                case .failure(let failure): self?.dispatch(.sendFailed(failure.message))
+                }
+            }
         case .dismissAfter(let seconds, let token):
             DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
                 MainActor.assumeIsolated { self?.dispatch(.feedbackExpired(token: token)) }
             }
+        case .openNormalMode:
+            openNormalMode()
+        case .panelHotkey(let down):
+            normalMode?.hotkey(down: down)
         }
+    }
+
+    // MARK: Normal Mode
+
+    private var normalMode: NormalModeController?
+    /// The destination list popped up from the panel's chip, while it is open.
+    private weak var chipMenu: NSMenu?
+
+    private func openNormalMode() {
+        guard normalMode == nil else { return }
+        let controller = NormalModeController(hooks: .init(
+            destinationLabel: { [weak self] in self?.currentResolution().destination.label ?? Destination.chiefOfStaff.label },
+            showDestinations: { [weak self] view in self?.popUpDestinations(from: view) },
+            language: { [weak self] in self?.recorder.language ?? .default },
+            deviceUID: { [weak self] in self?.recorder.inputDeviceUID },
+            send: { [weak self] text, done in
+                guard let self else { return }
+                self.send(text) { result in
+                    done(result.mapError { NormalModeController.SendFailure(message: $0.message) })
+                }
+            },
+            closed: { [weak self] label in
+                guard let self else { return }
+                self.normalMode = nil
+                self.dispatch(.normalModeClosed(sentTo: label))
+            }))
+        normalMode = controller
+        controller.open()
+        refreshDirectory()
+    }
+
+    private func popUpDestinations(from view: NSView) {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        fillSendToMenu(menu)
+        chipMenu = menu
+        refreshDirectory()
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
     }
 
     // MARK: Sending
@@ -88,39 +135,45 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The Chief of Staff goes straight out. Any other destination is checked
     /// against Orca first: gone means Chief of Staff, Orca down means keep it.
-    private func send(_ text: DropMachine.InboxText) {
+    struct SendFailure: Error { let message: String }
+    typealias SendDone = @MainActor (Result<String, SendFailure>) -> Void
+
+    /// The Chief of Staff goes straight out. Any other destination is checked
+    /// against Orca first: gone means Chief of Staff, Orca down means keep it.
+    /// `done` gets the destination label, or a short German error.
+    private func send(_ text: DropMachine.InboxText, done: @escaping SendDone) {
         guard let stored = storedDestination, !stored.isChiefOfStaff else {
-            return deliver(text, to: .chiefOfStaff)
+            return deliver(text, to: .chiefOfStaff, done: done)
         }
         refreshDirectory { [weak self] in
             guard let self else { return }
             let resolution = DestinationChoice.resolve(stored: stored, directory: self.directory)
             if case .missing = resolution.notice { FileLog.error("stored destination gone, sent to Chief of Staff") }
-            self.deliver(text, to: resolution.destination)
+            self.deliver(text, to: resolution.destination, done: done)
         }
     }
 
-    private func deliver(_ text: DropMachine.InboxText, to destination: Destination) {
+    private func deliver(_ text: DropMachine.InboxText, to destination: Destination, done: @escaping SendDone) {
         let path = InboxCommand.resolvePath(
             environment: ProcessInfo.processInfo.environment,
             defaultsValue: defaults.string(forKey: InboxCommand.defaultsKey),
             home: NSHomeDirectory())
         let command = InboxCommand(executablePath: path, text: text.value, destination: destination)
         let label = destination.label
-        InboxRunner.run(command) { [weak self] result in
+        InboxRunner.run(command) { result in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     switch result {
                     case .success:
-                        self?.dispatch(.sendSucceeded(label: label))
+                        done(.success(label))
                     case .failure(let failure):
                         switch failure {
-                        case .exit(let code): FileLog.error("inbox exited with an error", code: code)
+                        case .exit(let code, _): FileLog.error("inbox exited with an error", code: code)
                         case .notExecutable: FileLog.error("inbox not found or not executable")
                         case .launchFailed: FileLog.error("inbox could not be launched")
                         case .timedOut: FileLog.error("inbox timed out")
                         }
-                        self?.dispatch(.sendFailed(failure.hudMessage))
+                        done(.failure(SendFailure(message: failure.hudMessage)))
                     }
                 }
             }
@@ -152,6 +205,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.orcaReachable = false
                     }
                     self.rebuildSendToMenu()
+                    if let chipMenu = self.chipMenu { self.fillSendToMenu(chipMenu) }
+                    self.normalMode?.destinationChanged()
                     done?()
                 }
             }
@@ -202,7 +257,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.hotkeyRegistered = self.hotkeys.register(self.hotkey)
             }
             self.hotkeyWindow = nil
-            NSApp.hide(nil)  // hand focus back to the app you came from
+            self.handFocusBack()
         }
         hotkeyWindow = window
         window.show()
@@ -263,19 +318,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Send to
 
-    private func rebuildSendToMenu() {
-        let menu = sendToMenu
-        menu.removeAllItems()
+    /// The destination drops go to now, by the last thing Orca said.
+    private func currentResolution() -> DestinationChoice.Resolution {
         let stored = storedDestination ?? .chiefOfStaff
-
-        let resolution: DestinationChoice.Resolution
         if let directory {
-            resolution = DestinationChoice.resolve(stored: stored, directory: directory)
-        } else {
-            resolution = .init(destination: stored, notice: orcaReachable == false ? .orcaUnreachable : nil)
+            return DestinationChoice.resolve(stored: stored, directory: directory)
         }
+        return .init(destination: stored, notice: orcaReachable == false ? .orcaUnreachable : nil)
+    }
+
+    private func rebuildSendToMenu() {
+        sendToItem.title = "Send to: \(currentResolution().destination.label)"
+        fillSendToMenu(sendToMenu)
+    }
+
+    /// The destination list, for the menu bar and for the panel's chip.
+    private func fillSendToMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let resolution = currentResolution()
         let current = resolution.destination
-        sendToItem.title = "Send to: \(current.label)"
 
         switch resolution.notice {
         case .orcaUnreachable?:
@@ -330,6 +391,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(destination.address, forKey: Keys.destination)
         defaults.set(destination.label, forKey: Keys.destinationLabel)
         rebuildSendToMenu()
+        normalMode?.destinationChanged()
+    }
+
+    /// After a window of ours had to take focus: give it back, unless the
+    /// panel is open (it keeps the focus and returns it when it closes).
+    private func handFocusBack() {
+        if normalMode == nil { NSApp.hide(nil) }
     }
 
     /// A small picker with every titled chat Orca knows, newest first.
@@ -355,7 +423,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if response == .alertFirstButtonReturn, let box = popup.selectedItem?.representedObject as? DestinationBox {
             store(box.destination)
         }
-        NSApp.hide(nil)  // hand focus back to the app you came from
+        self.handFocusBack()
     }
 
     // MARK: Microphone

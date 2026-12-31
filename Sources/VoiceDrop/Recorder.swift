@@ -49,6 +49,33 @@ final class Recorder {
         }
     }
 
+    struct Problem: Error {
+        let message: String
+    }
+
+    /// Permissions plus an on-device recognizer for `language`, or the German
+    /// reason why not. Never a cloud recognizer.
+    static func onDeviceRecognizer(_ language: SpeechLanguage) -> Result<SFSpeechRecognizer, Problem> {
+        switch speechAccess {
+        case .allowed: break
+        case .notAsked:
+            requestMissingAccess()
+            return .failure(Problem(message: "Spracherkennung erst erlauben"))
+        case .denied: return .failure(Problem(message: "Spracherkennung nicht erlaubt"))
+        }
+        switch microphoneAccess {
+        case .allowed: break
+        case .notAsked:
+            requestMissingAccess()
+            return .failure(Problem(message: "Mikrofon erst erlauben"))
+        case .denied: return .failure(Problem(message: "Kein Mikrofonzugriff"))
+        }
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.rawValue)),
+              recognizer.supportsOnDeviceRecognition
+        else { return .failure(Problem(message: "Lokale Erkennung nicht verfügbar")) }
+        return .success(recognizer)
+    }
+
     static func onDeviceAvailable(_ language: SpeechLanguage) -> Bool {
         SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))?.supportsOnDeviceRecognition ?? false
     }
@@ -70,23 +97,11 @@ final class Recorder {
         finishing = false
         latestText = nil
 
-        switch Recorder.speechAccess {
-        case .allowed: break
-        case .notAsked:
-            Recorder.requestMissingAccess()
-            return fail("Spracherkennung erst erlauben")
-        case .denied: return fail("Spracherkennung nicht erlaubt")
+        let recognizer: SFSpeechRecognizer
+        switch Recorder.onDeviceRecognizer(language) {
+        case .success(let r): recognizer = r
+        case .failure(let problem): return fail(problem.message)
         }
-        switch Recorder.microphoneAccess {
-        case .allowed: break
-        case .notAsked:
-            Recorder.requestMissingAccess()
-            return fail("Mikrofon erst erlauben")
-        case .denied: return fail("Kein Mikrofonzugriff")
-        }
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.rawValue)),
-              recognizer.supportsOnDeviceRecognition
-        else { return fail("Lokale Erkennung nicht verfügbar") }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true  // never the cloud
@@ -97,7 +112,7 @@ final class Recorder {
 
         engine = AVAudioEngine()
         let input = engine.inputNode
-        selectInputDevice(on: input)
+        Recorder.selectInputDevice(uid: inputDeviceUID, on: input)
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return fail("Kein Mikrofon") }
 
@@ -198,8 +213,8 @@ final class Recorder {
 
     /// Points the engine's input at the chosen device. A device that is gone
     /// (or refuses) leaves the system default in place.
-    private func selectInputDevice(on input: AVAudioInputNode) {
-        let choice = AudioDeviceChoice.resolve(storedUID: inputDeviceUID, available: AudioDevices.inputs())
+    static func selectInputDevice(uid: String?, on input: AVAudioInputNode) {
+        let choice = AudioDeviceChoice.resolve(storedUID: uid, available: AudioDevices.inputs())
         guard let device = choice.device, var id = AudioDevices.deviceID(forUID: device.uid),
               let unit = input.audioUnit
         else { return }
@@ -230,7 +245,7 @@ final class Recorder {
         }
     }
 
-    private nonisolated static func makeResultHandler(
+    nonisolated static func makeResultHandler(
         _ forward: @escaping @Sendable (String?, Bool, Error?) -> Void
     ) -> @Sendable (SFSpeechRecognitionResult?, Error?) -> Void {
         { result, error in
@@ -240,7 +255,7 @@ final class Recorder {
 
     /// Rough loudness for the meter: RMS of the first channel, mapped from
     /// about -50 dB...0 dB to 0...1.
-    private nonisolated static func rmsLevel(_ buffer: AVAudioPCMBuffer) -> Float {
+    nonisolated static func rmsLevel(_ buffer: AVAudioPCMBuffer) -> Float {
         guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
         let n = Int(buffer.frameLength)
         var sum: Float = 0
