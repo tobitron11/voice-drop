@@ -34,23 +34,28 @@ import Testing
 
 @Suite struct PanelMicStartTests {
     @Test func absentMeansRecordOnOpen() {
-        #expect(PanelMic.initialLocked(stored: nil) == true)
+        #expect(PanelMic.initialLocked(pushToTalk: nil) == true)
     }
 
-    @Test func storedChoiceIsKept() {
-        #expect(PanelMic.initialLocked(stored: false) == false)
-        #expect(PanelMic.initialLocked(stored: true) == true)
-        #expect(PanelMic.initialLocked(stored: NSNumber(value: false)) == false)
+    @Test func onlyAnExplicitPushToTalkTurnsItOff() {
+        #expect(PanelMic.initialLocked(pushToTalk: true) == false)
+        #expect(PanelMic.initialLocked(pushToTalk: NSNumber(value: true)) == false)
+        #expect(PanelMic.initialLocked(pushToTalk: false) == true)
     }
 
     @Test func junkMeansRecordOnOpen() {
-        #expect(PanelMic.initialLocked(stored: "no") == true)
-        #expect(PanelMic.initialLocked(stored: 0) == true)
-        #expect(PanelMic.initialLocked(stored: NSNull()) == true)
+        #expect(PanelMic.initialLocked(pushToTalk: "yes") == true)
+        #expect(PanelMic.initialLocked(pushToTalk: 1) == true)
+        #expect(PanelMic.initialLocked(pushToTalk: NSNull()) == true)
+    }
+
+    @Test func theOldLockKeyIsNotTheNewOne() {
+        // `micLocked = 0` was stored by the old lock toggle; it must not switch recording on open off.
+        #expect(PanelMic.defaultsKey != "micLocked")
     }
 
     @Test func aFreshPanelRecordsAtOnce() {
-        let mic = PanelMic(locked: PanelMic.initialLocked(stored: nil))
+        let mic = PanelMic(locked: PanelMic.initialLocked(pushToTalk: nil))
         #expect(mic.onOpen() == .start)
     }
 }

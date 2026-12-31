@@ -74,7 +74,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     init(hooks: Hooks) {
         self.hooks = hooks
-        mic = PanelMic(locked: PanelMic.initialLocked(stored: UserDefaults.standard.object(forKey: PanelMic.defaultsKey)))
+        mic = PanelMic(locked: PanelMic.initialLocked(pushToTalk: UserDefaults.standard.object(forKey: PanelMic.defaultsKey)))
         super.init()
         buildViews()
         wireStream()
@@ -336,7 +336,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     @objc private func toggleLock() {
         apply(mic.toggleLock())
-        defaults.set(mic.locked, forKey: PanelMic.defaultsKey)
+        defaults.set(!mic.locked, forKey: PanelMic.defaultsKey)
         panel.makeFirstResponder(textView)
     }
 

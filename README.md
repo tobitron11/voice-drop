@@ -32,7 +32,7 @@ Top to bottom:
 Speaking:
 
 - Recording starts as soon as the panel opens, no click needed. It keeps recording until you send or close. A click on the mic pauses and resumes; the moving waveform shows that it is recording.
-- The lock toggle (next to the mic) switches to push-to-talk instead: nothing records until you hold the mic button or hold the hotkey while the panel is open, and let go to stop. The choice is remembered (`micLocked`; absent means recording on open).
+- The lock toggle (next to the mic) switches to push-to-talk instead: nothing records until you hold the mic button or hold the hotkey while the panel is open, and let go to stop. The choice is remembered (`micPushToTalk`; absent means recording on open. An old `micLocked` value from earlier versions is ignored).
 - Text streams into the field as you speak, in the language and from the microphone chosen in the menu, on-device only. You can type and edit at any time; new speech goes on at the cursor.
 
 Keys:
@@ -144,7 +144,7 @@ tccutil reset SpeechRecognition local.voicedrop
 
 ## Settings
 
-All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; the panel writes `micLocked` and `panelOrigin`; the settings window writes `panelTransparency` (0 to 0.7, the **Transparenz** slider: how see-through the panel's background is; text stays sharp; applies the next time the panel opens). You can also set them by hand.
+All settings live in the `local.voicedrop` defaults domain. The menu writes `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName` and `language`; the panel writes `micPushToTalk` and `panelOrigin`; the settings window writes `panelTransparency` (0 to 0.7, the **Transparenz** slider: how see-through the panel's background is; text stays sharp; applies the next time the panel opens). You can also set them by hand.
 
 Hotkey (default `ctrl+opt+space`). The easy way is the menu item **Hotkey: … – Ändern…**. It opens a small window that records the next key combination you press in that window (a local key monitor, so no extra permission). It needs ⌘, ⌃ or ⌥, and refuses well-known system shortcuts such as ⌘Q, ⌘W, ⌘Tab and ⌘Space. **Übernehmen** saves it and switches at once. If another app already owns the combination, the old hotkey stays and the window says so. While the window is open, the old hotkey is paused, so you can record it again. Escape cancels.
 
