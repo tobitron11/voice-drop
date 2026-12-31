@@ -22,11 +22,6 @@ final class StatusItemController {
         didSet { item?.button?.toolTip = toolTip }
     }
 
-    /// Passthrough for the classic menu until the popover replaces it.
-    var menu: NSMenu? {
-        didSet { item?.menu = menu }
-    }
-
     var button: NSStatusBarButton? { item?.button }
 
     init(onClick: @escaping (NSStatusBarButton) -> Void) {
@@ -36,7 +31,6 @@ final class StatusItemController {
     func show() {
         guard item == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.menu = menu
         item.button?.target = self
         item.button?.action = #selector(clicked(_:))
         self.item = item
