@@ -351,8 +351,8 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
             let hi = min(pcm.count, phrase.endSample - base)
             guard hi > lo else { continue }
             var options = RunOptions()
-            if let code = language.rawValue.split(separator: "-").first.map(String.init),
-               loaded.languages.contains(code) {
+            // No hint (automatic, or a language the model doesn't list): it detects the language.
+            if let code = language.modelHint, loaded.languages.contains(code) {
                 options.language = code
             }
             let text = try loaded.session.run(Array(pcm[lo..<hi]), options: options)

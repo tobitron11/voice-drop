@@ -285,7 +285,7 @@ struct PopoverView: View {
         } label: {
             row(color: Color(red: 0x6B / 255, green: 0x72 / 255, blue: 0xFF / 255), symbol: "waveform",
                 title: model.engineNote != nil ? "Apple" : (selected?.title ?? "Apple"),
-                detail: model.engineNote != nil ? "Erkennung" : "Erkennung · " + (model.language == .german ? "Deutsch" : "English")) {
+                detail: model.engineNote != nil ? "Erkennung" : "Erkennung · " + model.language.shortTitle) {
                 if model.engineNote != nil {
                     StatusPill(text: "Apple wird benutzt", tone: .warning)
                 } else if let pill = selected?.pill {

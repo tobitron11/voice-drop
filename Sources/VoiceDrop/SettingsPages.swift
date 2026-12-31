@@ -312,20 +312,27 @@ struct RecognitionPage: View {
                 }
             }
             Card(title: "Sprache") {
-                Line(title: "Sprache", detail: missingModelNote, detailWarning: true, divider: false) {
+                Line(title: "Sprache", detail: languageDetail, detailWarning: missingModelNote != nil, divider: false) {
                     Segmented(
-                        options: SpeechLanguage.allCases.map { ($0, $0 == .german ? "Deutsch" : "English") },
+                        options: SpeechLanguage.allCases.map { ($0, $0.shortTitle) },
                         selection: model.language, choose: model.actions.chooseLanguage)
                 }
             }
         }
     }
 
+    /// What "Automatisch" means, or which languages Apple has no on-device model for.
+    private var languageDetail: String? {
+        if let missingModelNote { return missingModelNote }
+        guard model.language == .automatic else { return nil }
+        return "Lokale Modelle erkennen die Sprache selbst, Apple folgt der Sprache des Macs"
+    }
+
     /// "kein Modell auf dem Gerät" for the languages Apple has no on-device model for.
     private var missingModelNote: String? {
-        let missing = SpeechLanguage.allCases.filter { !model.onDeviceLanguages.contains($0) }
+        let missing = SpeechLanguage.allCases.filter { $0 != .automatic && !model.onDeviceLanguages.contains($0) }
         guard !missing.isEmpty else { return nil }
-        return missing.map { ($0 == .german ? "Deutsch" : "English") + ": kein Modell auf dem Gerät" }.joined(separator: " · ")
+        return missing.map { $0.shortTitle + ": kein Modell auf dem Gerät" }.joined(separator: " · ")
     }
 }
 

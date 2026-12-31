@@ -23,7 +23,7 @@ final class AppleEngine: SpeechEngine {
             return .failure(Recorder.Problem(message: "Mikrofon erst erlauben"))
         case .denied: return .failure(Recorder.Problem(message: "Kein Mikrofonzugriff"))
         }
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.rawValue)),
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.appleLocale(preferred: Locale.preferredLanguages))),
               recognizer.supportsOnDeviceRecognition
         else { return .failure(Recorder.Problem(message: "Lokale Erkennung nicht verfügbar")) }
         return .success(AppleRequest(recognizer: recognizer, onResult: onResult))
@@ -48,7 +48,7 @@ final class AppleEngine: SpeechEngine {
     }
 
     nonisolated static func onDeviceAvailable(_ language: SpeechLanguage) -> Bool {
-        SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))?.supportsOnDeviceRecognition ?? false
+        SFSpeechRecognizer(locale: Locale(identifier: language.appleLocale(preferred: Locale.preferredLanguages)))?.supportsOnDeviceRecognition ?? false
     }
 
     nonisolated static func requestSpeechAccess(then done: (@Sendable () -> Void)? = nil) {
