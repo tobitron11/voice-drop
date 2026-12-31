@@ -65,15 +65,43 @@ public struct Hotkey: Equatable, Sendable {
     }
 
     /// Short form for the menu, e.g. "⌃⌥Space". Order follows macOS menus.
-    public var display: String {
+    public var display: String { display(keyLabel: nil) }
+
+    /// Like `display`, but with the key cap from the current keyboard layout
+    /// (key names in the spec are US key positions: on a German layout the
+    /// key "y" is labelled Z).
+    public func display(keyLabel: String?) -> String {
         var s = ""
         if modifiers & Hotkey.control != 0 { s += "⌃" }
         if modifiers & Hotkey.option != 0 { s += "⌥" }
         if modifiers & Hotkey.shift != 0 { s += "⇧" }
         if modifiers & Hotkey.command != 0 { s += "⌘" }
+        if let keyLabel, !keyLabel.isEmpty { return s + keyLabel.uppercased() }
         let name = keyName.count == 1 ? keyName.uppercased() : keyName.prefix(1).uppercased() + keyName.dropFirst()
         return s + name
     }
+
+    /// The spec string `parse` reads back, e.g. "ctrl+opt+space".
+    public var spec: String {
+        var parts: [String] = []
+        if modifiers & Hotkey.control != 0 { parts.append("ctrl") }
+        if modifiers & Hotkey.option != 0 { parts.append("opt") }
+        if modifiers & Hotkey.shift != 0 { parts.append("shift") }
+        if modifiers & Hotkey.command != 0 { parts.append("cmd") }
+        return (parts + [keyName]).joined(separator: "+")
+    }
+
+    /// The canonical name for a virtual key code, if the spec format knows it.
+    public static func keyName(forKeyCode code: UInt32) -> String? {
+        canonicalKeyNames[code]
+    }
+
+    static let canonicalKeyNames: [UInt32: String] = {
+        let aliases: Set<String> = ["enter", "esc"]
+        var map: [UInt32: String] = [:]
+        for (name, code) in keyCodes where !aliases.contains(name) { map[code] = name }
+        return map
+    }()
 
     static let modifierNames: [String: UInt32] = [
         "ctrl": control, "control": control, "ctl": control, "⌃": control,
@@ -93,5 +121,6 @@ public struct Hotkey: Equatable, Sendable {
         "f1": 0x7A, "f2": 0x78, "f3": 0x63, "f4": 0x76, "f5": 0x60, "f6": 0x61,
         "f7": 0x62, "f8": 0x64, "f9": 0x65, "f10": 0x6D, "f11": 0x67, "f12": 0x6F,
         "f13": 0x69, "f14": 0x6B, "f15": 0x71, "f16": 0x6A, "f17": 0x40, "f18": 0x4F, "f19": 0x50,
+        "left": 0x7B, "right": 0x7C, "down": 0x7D, "up": 0x7E, "delete": 0x33,
     ]
 }
