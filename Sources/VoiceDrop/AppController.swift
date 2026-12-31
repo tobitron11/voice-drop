@@ -32,7 +32,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Speech engines
     private var localEngines: [String: LocalModelEngine] = [:]
+    /// Models that failed to load, keyed by model and VAD path, so a moved or
+    /// replaced file is tried again.
     private var failedModels: Set<String> = []
+    /// Which engine instance may report a failure for a folder.
+    private var engineTokens: [String: UUID] = [:]
+    private var snapshotVersion = 0
     private var engineSnapshotAt: Date?
     private var snapshotModels: [InstalledModel] = []
     private var snapshotVAD: URL?
@@ -127,7 +132,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if launchNoticePending { showLaunchNoticeIfDue() }
         if let text = pendingEnginePill, case .idle = machine.state {
             pendingEnginePill = nil
-            dispatch(.failed(text))
+            // Only if Apple is still standing in for the failed model.
+            if case .loadFailed? = currentEngine().problem { dispatch(.failed(text)) }
         }
     }
 
@@ -647,6 +653,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func store(_ inputs: EngineInputs) {
+        snapshotVersion += 1
         snapshotModels = inputs.models
         snapshotVAD = inputs.vad
         snapshotOrca = inputs.orca
@@ -662,12 +669,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             store(Self.readEngineInputs())
         } else if let at = engineSnapshotAt, Date().timeIntervalSince(at) > 10, !snapshotRefreshing {
             snapshotRefreshing = true
+            let startedAt = snapshotVersion
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let inputs = Self.readEngineInputs()
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self else { return }
-                        self.store(inputs)
+                        // A newer synchronous read wins over this older one.
+                        if self.snapshotVersion == startedAt { self.store(inputs) }
                         self.snapshotRefreshing = false
                     }
                 }
@@ -695,7 +704,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let vad = inputs.vad else {
             return (AppleEngine(), EngineResolution(engine: .apple, notice: resolution.notice), .noVAD)
         }
-        if failedModels.contains(model.folderName) {
+        let failureKey = model.fileURL.path + "|" + vad.path
+        if failedModels.contains(failureKey) {
             return (AppleEngine(), EngineResolution(engine: .apple, notice: resolution.notice), .loadFailed(model.displayName))
         }
         let engine: LocalModelEngine
@@ -703,20 +713,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             engine = existing
         } else {
             engine = LocalModelEngine(model: model, vadModel: vad)
+            let token = UUID()
+            engineTokens[model.folderName] = token
             engine.onProblem = { [weak self] _ in
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.localEngineFailed(model.folderName) }
+                    MainActor.assumeIsolated {
+                        // A replaced engine's late failure says nothing about its successor.
+                        guard let self, self.engineTokens[model.folderName] == token else { return }
+                        self.localEngineFailed(failureKey)
+                    }
                 }
             }
-            localEngines[model.folderName]?.shutdown()
+            // The replaced engine is only dropped: requests still running on it
+            // finish, and it frees its models when the last one is gone.
             localEngines[model.folderName] = engine
         }
         return (engine, resolution, nil)
     }
 
     /// The model would not load: Apple takes over until the model is chosen again.
-    private func localEngineFailed(_ folder: String) {
-        failedModels.insert(folder)
+    private func localEngineFailed(_ key: String) {
+        failedModels.insert(key)
         settings?.refresh()
         // Shown now if idle, else right after the current drop or panel ends.
         pendingEnginePill = "Modell nicht geladen – Apple"
@@ -773,14 +790,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(choice.stored, forKey: Keys.speechEngine)
         // Choosing a model again gives a model that failed to load another try,
         // with a fresh engine (a fresh once-only failure report).
-        var folder: String?
-        if case .model(let name) = choice { folder = name }
-        if choice == .orca { folder = engineInputs(refresh: true).orca?.sttModel }
-        if let folder {
-            failedModels.remove(folder)
-            localEngines[folder]?.shutdown()
-            localEngines[folder] = nil
-        }
+        failedModels.removeAll()
+        pendingEnginePill = nil
+        _ = engineInputs(refresh: true)
+        localEngines.removeAll()  // dropped, not shut down: a running request keeps its engine
         // The speech prompt, if Apple is now the engine and nothing was asked yet.
         if case .apple = currentEngine().resolution.engine { AppleEngine.requestSpeechAccess() }
         preloadLocalEngine()

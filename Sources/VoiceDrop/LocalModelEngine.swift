@@ -31,6 +31,9 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
         holder = ModelHolder(modelURL: model.fileURL, vadURL: vadModel, unloadAfter: unloadAfter)
     }
 
+    /// A cold first drop can spend seconds on the Metal setup and the model load.
+    var finalResultTimeout: TimeInterval { 12 }
+
     func makeRequest(
         language: SpeechLanguage,
         onResult: @escaping @Sendable (String?, Bool, Error?) -> Void
@@ -52,7 +55,7 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
     /// it (Metal setup alone takes about 3 s per app launch). The models are
     /// freed again after the idle time.
     func preload() {
-        holder.preload()
+        holder.preload { [weak self] in self?.reportProblem("Modell nicht geladen – Apple") }
     }
 
     /// Frees the model now and refuses new work. Call before the app quits,
@@ -139,10 +142,16 @@ private final class ModelHolder: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + unloadAfter, execute: item)
     }
 
-    func preload() {
+    func preload(failed: @escaping @Sendable () -> Void) {
         queue.async { [self] in
-            guard !isShutDown, (try? ensureLoaded()) != nil else { return }
-            scheduleUnload()
+            guard !isShutDown else { return }
+            do {
+                _ = try ensureLoaded()
+                scheduleUnload()
+            } catch {
+                FileLog.error("local model preload failed", error)
+                failed()
+            }
         }
     }
 

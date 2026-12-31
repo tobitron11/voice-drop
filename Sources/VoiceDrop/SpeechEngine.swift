@@ -20,8 +20,14 @@ struct SpeechEngineFailure: Error {}
 /// A speech recognizer. `onResult(text, isFinal, error)` reports the text so
 /// far, the final text, or an error; it may be called on any thread.
 protocol SpeechEngine: Sendable {
+    /// How long Quick Mode waits for the final text after the key is released.
+    var finalResultTimeout: TimeInterval { get }
     func makeRequest(
         language: SpeechLanguage,
         onResult: @escaping @Sendable (String?, Bool, Error?) -> Void
     ) -> Result<SpeechRequest, Recorder.Problem>
+}
+
+extension SpeechEngine {
+    var finalResultTimeout: TimeInterval { SendPolicy.finalResultTimeout }
 }

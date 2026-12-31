@@ -26,6 +26,8 @@ final class Recorder {
     private var request: SpeechRequest?
     private var latestText: String?
     private var finishing = false
+    /// How long `finish()` waits for the final text; set by the engine in use.
+    private var finalTimeout = SendPolicy.finalResultTimeout
     private var tapInstalled = false
     /// Bumped on every start/cancel so late callbacks of an old session are dropped.
     private var session = 0
@@ -60,7 +62,9 @@ final class Recorder {
 
         let current = session
         let request: SpeechRequest
-        switch engine().makeRequest(
+        let chosenEngine = engine()
+        finalTimeout = chosenEngine.finalResultTimeout
+        switch chosenEngine.makeRequest(
             language: language,
             onResult: Recorder.makeResultHandler { [weak self] text, isFinal, error in
                 DispatchQueue.main.async {
@@ -110,7 +114,7 @@ final class Recorder {
         stopAudio()
         request?.endAudio()
         let current = session
-        DispatchQueue.main.asyncAfter(deadline: .now() + SendPolicy.finalResultTimeout) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + finalTimeout) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.session == current, self.finishing else { return }
                 self.deliver()  // timed out: use the best text so far
