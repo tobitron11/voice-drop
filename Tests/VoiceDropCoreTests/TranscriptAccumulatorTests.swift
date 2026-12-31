@@ -142,4 +142,32 @@ import Testing
         a.update("Wie geht es dir", isFinal: false, segmentStart: nil)
         #expect(a.text == "Hallo Welt Wie geht es dir")
     }
+
+    // MARK: Second review
+
+    @Test func aCumulativeFormattedFinalAfterARestartDoesNotDuplicate() {
+        var a = TranscriptAccumulator()
+        a.update("Hallo zusammen", isFinal: false, segmentStart: 0.4)
+        a.update("Ich komme um zehn Uhr", isFinal: false, segmentStart: 4.0)
+        a.update("Hallo zusammen. Ich komme um 10 Uhr.", isFinal: true, segmentStart: 0.4)
+        #expect(a.text == "Hallo zusammen. Ich komme um 10 Uhr.")
+    }
+
+    @Test func aResultThatStartsMuchLaterIsNeverACumulativeRepeat() {
+        var a = TranscriptAccumulator()
+        a.update("Ja", isFinal: false, segmentStart: 0.4)
+        a.update("Bitte morgen anrufen", isFinal: false, segmentStart: 3.0)
+        a.update("Ja bitte morgen anrufen", isFinal: false, segmentStart: 8.0)
+        #expect(a.text == "Ja Bitte morgen anrufen Ja bitte morgen anrufen")
+    }
+
+    @Test func aFinalThatFormatsANumberAtTheStartReplacesThePartial() {
+        #expect(run([("zehn Uhr", false), ("10 Uhr.", true)]) == "10 Uhr.")
+        #expect(run([("um zehn Uhr", false), ("Um 10 Uhr.", true)]) == "Um 10 Uhr.")
+    }
+
+    @Test func differingNumbersAreNeverACorrection() {
+        #expect(run([("im Jahr 2025", false), ("im Jahr 2026", true)]) == "im Jahr 2025 im Jahr 2026")
+        #expect(run([("Das kostet jetzt 12", false), ("Das kostet jetzt 120", false)]) == "Das kostet jetzt 12 Das kostet jetzt 120")
+    }
 }

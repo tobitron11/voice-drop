@@ -95,14 +95,20 @@ private final class AppleRequest: SpeechRequest, @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
 
+    // Checking the flag and acting on the request is one step under the lock,
+    // so a buffer can never reach a request that is being ended.
     func append(_ buffer: AVAudioPCMBuffer) {
-        guard !lock.withLock({ closed }) else { return }
-        request.append(buffer)
+        lock.withLock {
+            guard !closed else { return }
+            request.append(buffer)
+        }
     }
 
     func endAudio() {
-        lock.withLock { closed = true }
-        request.endAudio()
+        lock.withLock {
+            closed = true
+            request.endAudio()
+        }
     }
 
     func cancel() {

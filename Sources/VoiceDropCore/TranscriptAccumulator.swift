@@ -20,6 +20,8 @@ public struct TranscriptAccumulator: Equatable, Sendable {
     public private(set) var current = ""
     /// Where the current segment starts in the audio, when the recognizer says.
     private var currentStart: Double?
+    /// Where the very first segment of the recording starts.
+    private var firstStart: Double?
 
     public init() {}
 
@@ -30,6 +32,7 @@ public struct TranscriptAccumulator: Equatable, Sendable {
         committed = ""
         current = ""
         currentStart = nil
+        firstStart = nil
     }
 
     /// A segment whose first word starts this much later than the one before
@@ -42,14 +45,17 @@ public struct TranscriptAccumulator: Equatable, Sendable {
     public mutating func update(_ incoming: String, isFinal: Bool, segmentStart: Double? = nil) {
         let new = incoming.trimmingCharacters(in: .whitespacesAndNewlines)
         if !Self.words(new).isEmpty {
-            if Self.holdsEverything(new, committed: committed, current: current) {
+            if !committed.isEmpty, !startsLaterThanTheRecording(segmentStart),
+               Self.holdsEverything(new, committed: committed, current: current, isFinal: isFinal) {
                 // The recognizer reported everything again (a cumulative final).
                 committed = ""
                 current = new
                 currentStart = segmentStart
+                firstStart = segmentStart ?? firstStart
             } else if current.isEmpty {
                 current = new
                 currentStart = segmentStart
+                if firstStart == nil { firstStart = segmentStart }
             } else if startsLater(segmentStart) || !Self.continues(current, new, isFinal: isFinal) {
                 committed = Self.join(committed, current)
                 current = new
@@ -64,6 +70,13 @@ public struct TranscriptAccumulator: Equatable, Sendable {
             current = ""
             currentStart = nil
         }
+    }
+
+    /// A result that starts well after the recording's first word cannot be a
+    /// repeat of the whole recording.
+    private func startsLaterThanTheRecording(_ start: Double?) -> Bool {
+        guard let start, let firstStart else { return false }
+        return start - firstStart > Self.newSegmentGap
     }
 
     private func startsLater(_ start: Double?) -> Bool {
@@ -84,6 +97,10 @@ public struct TranscriptAccumulator: Equatable, Sendable {
         let fresh = words(new)
         guard !old.isEmpty else { return true }
         guard !fresh.isEmpty else { return true }
+        // Two different numbers are two different statements.
+        let oldNumbers = Set(old.filter { $0.contains(where: \.isNumber) })
+        let newNumbers = Set(fresh.filter { $0.contains(where: \.isNumber) })
+        if !oldNumbers.isEmpty, !newNumbers.isEmpty, oldNumbers != newNumbers { return false }
         var agreeing = 0
         for (a, b) in zip(old, fresh) {
             guard similar(a, b) else { break }
@@ -91,6 +108,13 @@ public struct TranscriptAccumulator: Equatable, Sendable {
         }
         let needed: Int
         if isFinal {
+            // A final may format the middle ("um zehn Uhr" → "Um 10 Uhr."): the start and the end agree then.
+            var tail = 0
+            for (a, b) in zip(old.reversed(), fresh.reversed()) {
+                guard similar(a, b) else { break }
+                tail += 1
+            }
+            agreeing = min(old.count, fresh.count, agreeing + tail)
             needed = max(1, (old.count + 1) / 2)
         } else if old.count <= 3 {
             needed = old.count
@@ -102,13 +126,13 @@ public struct TranscriptAccumulator: Equatable, Sendable {
 
     /// `new` repeats the committed text and then carries on with (a version of)
     /// the current segment, so keeping all three would say everything twice.
-    private static func holdsEverything(_ new: String, committed: String, current: String) -> Bool {
+    private static func holdsEverything(_ new: String, committed: String, current: String, isFinal: Bool) -> Bool {
         guard !committed.isEmpty else { return false }
         let t = words(new)
         let c = words(committed)
         guard c.count <= t.count, zip(c, t).allSatisfy({ similar($0, $1) }) else { return false }
         let rest = t.dropFirst(c.count).joined(separator: " ")
-        return current.isEmpty || continues(current, rest)
+        return current.isEmpty || continues(current, rest, isFinal: isFinal)
     }
 
     /// Lowercase words without punctuation.

@@ -31,6 +31,8 @@ final class Recorder {
     private var finishing = false
     /// Text from a recognizer that ended while the key was still held; sent on release.
     private var earlyText: String?
+    /// The recognizer ended while the key was held (with or without text).
+    private var endedEarly = false
     /// How long `finish()` waits for the final text; set by the engine in use.
     private var finalTimeout = SendPolicy.finalResultTimeout
     private var tapInstalled = false
@@ -64,6 +66,7 @@ final class Recorder {
         session += 1
         finishing = false
         earlyText = nil
+        endedEarly = false
         latestText = nil
         accumulator.reset()
 
@@ -120,8 +123,10 @@ final class Recorder {
             // The recognizer already ended on its own while the key was held
             // (a final result mid-recording). Hand over what it had, so the
             // drop does not wait for a result that will never come.
-            if let early = earlyText {
+            if endedEarly {
+                let early = earlyText
                 earlyText = nil
+                endedEarly = false
                 stopAudio()
                 onEvent?(.transcript(early))
             }
@@ -143,6 +148,7 @@ final class Recorder {
         session += 1
         finishing = false
         earlyText = nil
+        endedEarly = false
         stopAudio()
         request?.cancel()
         request = nil
@@ -190,6 +196,7 @@ final class Recorder {
             // Still recording: the state machine would ignore a transcript now.
             // Keep it for `finish()`.
             earlyText = text
+            endedEarly = true
             return
         }
         onEvent?(.transcript(text))
