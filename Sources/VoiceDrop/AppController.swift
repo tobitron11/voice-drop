@@ -24,6 +24,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) var orcaStatus: OrcaStatus?
     private var orcaStatusGeneration = 0
     private var directoryGeneration = 0
+    private var appliedDirectoryGeneration = 0
     var onOrcaStatusChanged: (() -> Void)?
     private var shownOrcaStatus: OrcaStatus?
     private var launchNoticePending = false
@@ -75,10 +76,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// for the first status answer, and never interrupts a drop in progress.
     private func showLaunchNoticeIfDue() {
         guard launchNoticePending, let status = orcaStatus else { return }
+        guard let text = LaunchNotice.pill(status: status, iconShown: iconShown) else {
+            launchNoticePending = false  // nothing to say
+            return
+        }
+        guard case .idle = machine.state else { return }  // try again when idle
         launchNoticePending = false
-        guard case .idle = machine.state,
-              let text = LaunchNotice.pill(status: status, iconShown: iconShown)
-        else { return }
         dispatch(.failed(text))
     }
 
@@ -98,6 +101,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let effects = machine.handle(event)
         hud.render(machine.hud)
         for effect in effects { run(effect) }
+        if launchNoticePending { showLaunchNoticeIfDue() }
     }
 
     private func run(_ effect: DropMachine.Effect) {
@@ -239,10 +243,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    // An older answer must not overwrite a newer one, but a
-                    // waiting send still has to go on.
-                    guard generation == self.directoryGeneration else { done?(); return }
-                    self.loadingDirectory = false
+                    // An answer is applied unless a newer request has already
+                    // been applied. A waiting send then resolves against the
+                    // newest data we have, never against older data.
+                    guard generation > self.appliedDirectoryGeneration else { done?(); return }
+                    self.appliedDirectoryGeneration = generation
+                    self.loadingDirectory = generation != self.directoryGeneration
                     let before = (self.directory, self.orcaReachable)
                     switch result {
                     case .success(let directory):
