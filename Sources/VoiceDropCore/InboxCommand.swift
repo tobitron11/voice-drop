@@ -14,9 +14,18 @@ public struct InboxCommand: Equatable, Sendable {
     public static let defaultsKey = "inboxPath"
     public static let defaultRelativePath = "fde-workspace/bin/inbox"
 
-    public init(executablePath: String, text: String) {
+    /// Until `inbox --to` has landed in fde-workspace, the Chief of Staff gets
+    /// the plain form `inbox <text>`, which the current script understands.
+    /// Flip to true once every inbox knows `--to`.
+    public static let alwaysPassDestination = false
+
+    public init(executablePath: String, text: String, destination: Destination = .chiefOfStaff) {
         self.executablePath = executablePath
-        self.arguments = [text]
+        if destination.isChiefOfStaff && !Self.alwaysPassDestination {
+            self.arguments = [text]
+        } else {
+            self.arguments = ["--to", destination.address, text]
+        }
     }
 
     /// Picks the inbox path: environment first, then the defaults key, then

@@ -21,7 +21,7 @@ import Testing
         #expect(m.handle(.transcript(" Termin verschieben ")) == [.send(.init("Termin verschieben"))])
         #expect(m.state == .sending)
 
-        #expect(m.handle(.sendSucceeded) == [.dismissAfter(seconds: 1.5, token: 1)])
+        #expect(m.handle(.sendSucceeded(label: "Chief of Staff")) == [.dismissAfter(seconds: 1.5, token: 1)])
         #expect(m.hud?.text == "✓ An Chief of Staff")
 
         #expect(m.handle(.feedbackExpired(token: 1)) == [])
@@ -90,7 +90,7 @@ import Testing
         m.handle(.pressed(at: 0))
         m.handle(.released(at: 1))
         m.handle(.transcript("x"))
-        m.handle(.sendSucceeded)  // token 1
+        m.handle(.sendSucceeded(label: "Chief of Staff"))  // token 1
         #expect(m.handle(.pressed(at: 1.5)) == [.startRecording])
         m.handle(.released(at: 3))
         m.handle(.transcript(""))  // token 2

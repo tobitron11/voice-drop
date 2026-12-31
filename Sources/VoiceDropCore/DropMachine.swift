@@ -10,7 +10,7 @@ import Foundation
 ///     done ──timer──▶ idle        any failure ──▶ done(error)
 public struct DropMachine: Equatable, Sendable {
     public enum Feedback: Equatable, Sendable {
-        case sent
+        case sent(to: String)
         case nothingUnderstood
         case error(String)
     }
@@ -32,7 +32,8 @@ public struct DropMachine: Equatable, Sendable {
         case transcript(String?)
         /// Recording or recognition could not start or broke off.
         case failed(String)
-        case sendSucceeded
+        /// `label` is the destination as the pill names it.
+        case sendSucceeded(label: String)
         case sendFailed(String)
         /// A feedback timer ran out. Stale tokens are ignored.
         case feedbackExpired(token: Int)
@@ -97,8 +98,8 @@ public struct DropMachine: Equatable, Sendable {
         case (.idle, .failed(let message)):
             return show(.error(message))
 
-        case (.sending, .sendSucceeded):
-            return show(.sent)
+        case (.sending, .sendSucceeded(let label)):
+            return show(.sent(to: label))
 
         case (.sending, .sendFailed(let message)):
             return show(.error(message))
@@ -119,7 +120,7 @@ public struct DropMachine: Equatable, Sendable {
         timerToken += 1
         let seconds: Double
         switch feedback {
-        case .sent: seconds = Self.sentFeedbackSeconds
+        case .sent(_): seconds = Self.sentFeedbackSeconds
         case .nothingUnderstood: seconds = Self.emptyFeedbackSeconds
         case .error: seconds = Self.errorFeedbackSeconds
         }
@@ -144,7 +145,7 @@ public struct DropMachine: Equatable, Sendable {
         case .idle: return nil
         case .listening: return HUD(text: "● Hört zu…", style: .listening)
         case .transcribing, .sending: return HUD(text: "… Verarbeite", style: .working)
-        case .done(.sent): return HUD(text: "✓ An Chief of Staff", style: .success)
+        case .done(.sent(let label)): return HUD(text: "✓ An \(label)", style: .success)
         case .done(.nothingUnderstood): return HUD(text: "Nichts verstanden", style: .neutral)
         case .done(.error(let message)): return HUD(text: "✗ \(message)", style: .error)
         }
