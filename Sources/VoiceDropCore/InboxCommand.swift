@@ -14,10 +14,10 @@ public struct InboxCommand: Equatable, Sendable {
     public static let defaultsKey = "inboxPath"
     public static let defaultRelativePath = "fde-workspace/bin/inbox"
 
-    /// Until `inbox --to` has landed in fde-workspace, the Chief of Staff gets
-    /// the plain form `inbox <text>`, which the current script understands.
-    /// Flip to true once every inbox knows `--to`.
-    public static let alwaysPassDestination = false
+    /// `inbox --to` has landed in fde-workspace, so every call names its
+    /// destination. That also keeps a note that starts with "--to" from being
+    /// read as an option. Set to false only for an inbox without `--to`.
+    public static let alwaysPassDestination = true
 
     public init(executablePath: String, text: String, destination: Destination = .chiefOfStaff) {
         self.executablePath = executablePath

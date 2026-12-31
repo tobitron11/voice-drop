@@ -8,12 +8,13 @@ import Testing
         let text = #"Sag "Hallo"; rm -rf ~ $(whoami) `id` && echo 'x'"#
         let cmd = InboxCommand(executablePath: "/bin/inbox", text: text)
         #expect(cmd.executablePath == "/bin/inbox")
-        #expect(cmd.arguments == [text])
+        #expect(cmd.arguments == ["--to", "bot:Chief of Staff", text])
     }
 
     @Test func multilineTextStaysOneArgument() {
         let cmd = InboxCommand(executablePath: "/bin/inbox", text: "eins\nzwei")
-        #expect(cmd.arguments.count == 1)
+        #expect(cmd.arguments.last == "eins\nzwei")
+        #expect(cmd.arguments.count == 3)
     }
 
     @Test func defaultsToFdeWorkspaceInbox() {

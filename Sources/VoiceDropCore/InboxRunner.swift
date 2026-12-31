@@ -1,13 +1,15 @@
 import Foundation
 
 /// Runs an `InboxCommand` with Process: executable URL plus an argument
-/// array, no shell. Output of the script is discarded so it can't leak the
-/// text anywhere.
+/// array, no shell. Stdout is read only for the one short German status line
+/// the script prints on failure (for example "Orca läuft nicht"), which the
+/// HUD or the panel shows. It is never logged.
 public enum InboxRunner {
     public enum Failure: Error, Equatable, Sendable {
         case notExecutable
         case launchFailed
-        case exit(Int32)
+        /// Non-zero exit. `line` is the script's own message, if it printed one.
+        case exit(Int32, line: String?)
         case timedOut
 
         /// Short German text for the HUD (after "✗ ").
@@ -15,13 +17,29 @@ public enum InboxRunner {
             switch self {
             case .notExecutable: return "Inbox nicht gefunden"
             case .launchFailed: return "Inbox startet nicht"
-            case .exit(let code): return "Inbox Fehler (\(code))"
+            case .exit(_, let line?): return line
+            case .exit(let code, nil): return "Inbox Fehler (\(code))"
             case .timedOut: return "Inbox antwortet nicht"
             }
+        }
+
+        public var exitCode: Int32? {
+            if case .exit(let code, _) = self { return code }
+            return nil
         }
     }
 
     public static let defaultTimeout: Double = 20
+    static let maxLine = 120
+
+    /// The first non-empty line of the output, cut to a HUD-sized length.
+    static func statusLine(_ data: Data) -> String? {
+        guard let text = String(data: data.prefix(4096), encoding: .utf8) else { return nil }
+        guard let line = text.split(whereSeparator: \.isNewline)
+            .map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty })
+        else { return nil }
+        return line.count > maxLine ? String(line.prefix(maxLine - 1)) + "…" : line
+    }
 
     /// Starts the command and calls `completion` once, on an arbitrary queue.
     public static func run(
@@ -29,52 +47,16 @@ public enum InboxRunner {
         timeout: Double = defaultTimeout,
         completion: @escaping @Sendable (Result<Void, Failure>) -> Void
     ) {
-        guard FileManager.default.isExecutableFile(atPath: command.executablePath) else {
-            completion(.failure(.notExecutable))
-            return
+        ProcessCapture.runKeepingOutput(command.executablePath, command.arguments, timeout: timeout) { result in
+            switch result {
+            case .success: completion(.success(()))
+            case .failure(.notExecutable): completion(.failure(.notExecutable))
+            case .failure(.launchFailed): completion(.failure(.launchFailed))
+            case .failure(.timedOut): completion(.failure(.timedOut))
+            case .failure(.exit(let code)): completion(.failure(.exit(code, line: nil)))
+            case .failure(.exitWithOutput(let code, let data)):
+                completion(.failure(.exit(code, line: statusLine(data))))
+            }
         }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: command.executablePath)
-        process.arguments = command.arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-
-        let once = Once()
-        process.terminationHandler = { p in
-            let result: Result<Void, Failure> =
-                p.terminationReason == .exit && p.terminationStatus == 0
-                ? .success(()) : .failure(.exit(p.terminationStatus))
-            if once.claim() { completion(result) }
-        }
-        do {
-            try process.run()
-        } catch {
-            if once.claim() { completion(.failure(.launchFailed)) }
-            return
-        }
-        let box = ProcessBox(process)
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-            guard box.process.isRunning, once.claim() else { return }
-            box.process.terminate()
-            completion(.failure(.timedOut))
-        }
-    }
-
-    private final class Once: @unchecked Sendable {
-        private let lock = NSLock()
-        private var done = false
-        func claim() -> Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            if done { return false }
-            done = true
-            return true
-        }
-    }
-
-    private final class ProcessBox: @unchecked Sendable {
-        let process: Process
-        init(_ process: Process) { self.process = process }
     }
 }

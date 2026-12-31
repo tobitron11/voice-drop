@@ -81,8 +81,9 @@ import Testing
 }
 
 @Suite struct InboxDestinationArgumentTests {
-    @Test func chiefOfStaffUsesPlainFormForNow() {
-        #expect(InboxCommand(executablePath: "/x", text: "Hallo", destination: .chiefOfStaff).arguments == ["Hallo"])
+    @Test func chiefOfStaffIsNamedToo() {
+        #expect(InboxCommand(executablePath: "/x", text: "--to x", destination: .chiefOfStaff).arguments
+            == ["--to", "bot:Chief of Staff", "--to x"])
     }
 
     @Test func otherDestinationsPassTo() {

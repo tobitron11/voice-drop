@@ -27,20 +27,42 @@ import Testing
 
     @Test func passesTextAsSingleArgumentWithoutShell() async throws {
         let out = dir.appendingPathComponent("out.txt").path
-        // The stub writes its argument count and its first argument verbatim.
-        let path = try stub("inbox", body: "printf '%s\\n' \"$#\" > '\(out)'; printf '%s' \"$1\" >> '\(out)'")
+        // The stub writes its argument count and its arguments verbatim, one per block.
+        let path = try stub("inbox", body: "printf '%s\\n' \"$#\" \"$1\" \"$2\" > '\(out)'; printf '%s' \"$3\" >> '\(out)'")
         let text = "Sag \"Hallo\"; echo $(whoami) `id` && 'x'\nzweite Zeile"
         let result = await run(InboxCommand(executablePath: path, text: text))
         #expect(throws: Never.self) { try result.get() }
         let written = try String(contentsOfFile: out, encoding: .utf8)
-        #expect(written == "1\n" + text)
+        #expect(written == "3\n--to\nbot:Chief of Staff\n" + text)
     }
 
     @Test func nonZeroExitIsFailure() async throws {
         let path = try stub("fails", body: "exit 3")
         let result = await run(InboxCommand(executablePath: path, text: "x"))
-        #expect(result == .failure(.exit(3)))
-        #expect(InboxRunner.Failure.exit(3).hudMessage == "Inbox Fehler (3)")
+        #expect(result == .failure(.exit(3, line: nil)))
+        #expect(InboxRunner.Failure.exit(3, line: nil).hudMessage == "Inbox Fehler (3)")
+    }
+
+    @Test func scriptMessageIsKeptForTheHUD() async throws {
+        let path = try stub("refuses", body: "echo; echo 'Orca läuft nicht'; echo more; exit 1")
+        let result = await run(InboxCommand(executablePath: path, text: "x"))
+        #expect(result == .failure(.exit(1, line: "Orca läuft nicht")))
+        #expect(InboxRunner.Failure.exit(1, line: "Orca läuft nicht").hudMessage == "Orca läuft nicht")
+    }
+
+    @Test func finishesWhenALeftoverChildHoldsStdout() async throws {
+        // The script exits at once but leaves a child with stdout open.
+        let path = try stub("leaves-child", body: "sleep 5 & echo ok; exit 0")
+        let start = Date()
+        let result = await run(InboxCommand(executablePath: path, text: "x"), timeout: 4)
+        #expect(throws: Never.self) { try result.get() }
+        #expect(Date().timeIntervalSince(start) < 3)
+    }
+
+    @Test func longStatusLinesAreCut() {
+        let line = InboxRunner.statusLine(Data((String(repeating: "a", count: 300) + "\n").utf8))
+        #expect(line?.count == InboxRunner.maxLine)
+        #expect(line?.hasSuffix("…") == true)
     }
 
     @Test func missingExecutableIsNotFound() async {

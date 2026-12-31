@@ -129,6 +129,91 @@ public enum ProcessCapture {
             }
         }
     }
+
+    public enum OutputFailure: Error, Equatable, Sendable {
+        case notExecutable
+        case launchFailed
+        case exit(Int32)
+        case exitWithOutput(Int32, Data)
+        case timedOut
+    }
+
+    /// Like `run`, but done as soon as the process exits, even if a child it
+    /// left behind still holds stdout open, and a failed run keeps its output.
+    public static func runKeepingOutput(
+        _ path: String,
+        _ arguments: [String],
+        timeout: Double,
+        completion: @escaping @Sendable (Result<Data, OutputFailure>) -> Void
+    ) {
+        guard FileManager.default.isExecutableFile(atPath: path) else {
+            completion(.failure(.notExecutable))
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+
+        let once = OnceFlag()
+        let buffer = DataBuffer()
+        let reader = out.fileHandleForReading
+        reader.readabilityHandler = { handle in buffer.append(handle.availableData) }
+
+        process.terminationHandler = { p in
+            reader.readabilityHandler = nil
+            buffer.append(drainWithoutBlocking(reader.fileDescriptor))
+            guard once.claim() else { return }
+            let data = buffer.data
+            if p.terminationReason == .exit, p.terminationStatus == 0 {
+                completion(.success(data))
+            } else if data.isEmpty {
+                completion(.failure(.exit(p.terminationStatus)))
+            } else {
+                completion(.failure(.exitWithOutput(p.terminationStatus, data)))
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            reader.readabilityHandler = nil
+            if once.claim() { completion(.failure(.launchFailed)) }
+            return
+        }
+        let box = UncheckedBox(process)
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+            guard once.claim() else { return }
+            if box.value.isRunning { box.value.terminate() }
+            completion(.failure(.timedOut))
+        }
+    }
+
+    static func drainWithoutBlocking(_ fd: Int32) -> Data {
+        let flags = fcntl(fd, F_GETFL)
+        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        var data = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while data.count < maxOutput {
+            let n = read(fd, &chunk, chunk.count)
+            if n <= 0 { break }
+            data.append(chunk, count: n)
+        }
+        return data
+    }
+}
+
+final class DataBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = Data()
+    func append(_ d: Data) {
+        lock.withLock {
+            if storage.count < ProcessCapture.maxOutput { storage.append(d) }
+        }
+    }
+    var data: Data { lock.withLock { storage } }
 }
 
 final class OnceFlag: @unchecked Sendable {
