@@ -34,6 +34,12 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
     /// True while the models are in memory (loaded, not yet freed after the idle time).
     var isLoaded: Bool { holder.isLoaded }
 
+    /// Called (on any thread) when the models are loaded or freed, so the UI can update.
+    var onLoadedChanged: (@Sendable () -> Void)? {
+        get { holder.onLoadedChanged }
+        set { holder.onLoadedChanged = newValue }
+    }
+
     /// A cold first drop can spend seconds on the Metal setup and the model load.
     var finalResultTimeout: TimeInterval { 12 }
 
@@ -103,7 +109,19 @@ private final class ModelHolder: @unchecked Sendable {
 
     /// Whether the models are in memory right now. Readable from any thread.
     var isLoaded: Bool { loadedFlag.withLock { loadedValue } }
-    private func setLoadedFlag(_ value: Bool) { loadedFlag.withLock { loadedValue = value } }
+    private var loadedHandler: (@Sendable () -> Void)?
+    var onLoadedChanged: (@Sendable () -> Void)? {
+        get { loadedFlag.withLock { loadedHandler } }
+        set { loadedFlag.withLock { loadedHandler = newValue } }
+    }
+    private func setLoadedFlag(_ value: Bool) {
+        let handler: (@Sendable () -> Void)? = loadedFlag.withLock {
+            let changed = loadedValue != value
+            loadedValue = value
+            return changed ? loadedHandler : nil
+        }
+        handler?()
+    }
     private var activeRequests = 0
     private var unloadItem: DispatchWorkItem?
 

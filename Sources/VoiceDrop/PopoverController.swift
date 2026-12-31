@@ -55,6 +55,15 @@ final class PopoverController: NSObject, NSPopoverDelegate {
         installKeyMonitor()
     }
 
+    /// Closes the popover without handing the focus back and returns the app
+    /// that was in front before it opened, so the panel can return to it.
+    func closeHandingOverFocus() -> NSRunningApplication? {
+        let app = previousApp
+        settingsOpened = true  // nothing to restore here; the panel does it
+        if popover.isShown { popover.performClose(nil) }
+        return app
+    }
+
     /// `openingSettings`: the settings window takes the focus, so it is not handed back.
     func close(openingSettings: Bool = false) {
         if openingSettings { settingsOpened = true }
@@ -68,10 +77,14 @@ final class PopoverController: NSObject, NSPopoverDelegate {
 
     private func finishClose() {
         removeKeyMonitor()
-        closedAt = Date()
+        // Only a mouse click closes-and-reopens in one go; Esc or a menu choice must not block the next click.
+        let byMouse = [.leftMouseDown, .leftMouseUp].contains(NSApp.currentEvent?.type)
+        closedAt = byMouse ? Date() : .distantPast
         let app = previousApp
         previousApp = nil
-        guard !settingsOpened, mayRestoreFocus(), let app, !app.isTerminated else { return }
+        // Hand the focus back only while we still have it: a click into another
+        // app already chose where the focus goes.
+        guard !settingsOpened, NSApp.isActive, mayRestoreFocus(), let app, !app.isTerminated else { return }
         app.activate(options: [])
     }
 
@@ -81,7 +94,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
             if flags == .command, let key = event.charactersIgnoringModifiers {
                 if key == "," {
                     self.model.actions.openSettings(nil)

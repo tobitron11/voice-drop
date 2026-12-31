@@ -51,12 +51,12 @@ final class AppleEngine: SpeechEngine {
         SFSpeechRecognizer(locale: Locale(identifier: language.rawValue))?.supportsOnDeviceRecognition ?? false
     }
 
-    nonisolated static func requestSpeechAccess() {
-        if speechAccess == .notAsked { SFSpeechRecognizer.requestAuthorization { _ in } }
+    nonisolated static func requestSpeechAccess(then done: (@Sendable () -> Void)? = nil) {
+        if speechAccess == .notAsked { SFSpeechRecognizer.requestAuthorization { _ in done?() } }
     }
 
-    nonisolated static func requestMicrophoneAccess() {
-        if microphoneAccess == .notAsked { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
+    nonisolated static func requestMicrophoneAccess(then done: (@Sendable () -> Void)? = nil) {
+        if microphoneAccess == .notAsked { AVCaptureDevice.requestAccess(for: .audio) { _ in done?() } }
     }
 
     /// Asks for whatever has not been asked yet. Shows the system prompts.

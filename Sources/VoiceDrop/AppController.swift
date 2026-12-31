@@ -248,9 +248,12 @@ final class AppController: NSObject, NSApplicationDelegate {
             recordingChanged: { [weak self] recording in
                 self?.panelRecording = recording
                 self?.refreshStatusState()
-            }))
+            },
+            preferencesChanged: { [weak self] in self?.refreshModel() }))
         normalMode = controller
-        controller.open()
+        // Opened while the popover is up: the popover had the focus on loan.
+        let returnTo = popover.isShown ? popover.closeHandingOverFocus() : nil
+        controller.open(returningTo: returnTo)
         refreshDirectory()
     }
 
@@ -490,7 +493,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         controller.mayRestoreFocus = { [weak self] in
             guard let self else { return true }
-            return self.normalMode == nil && !self.settingsOpen && self.hotkeyWindow == nil
+            return self.normalMode == nil && self.hotkeyWindow == nil
         }
         return controller
     }()
@@ -507,8 +510,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             },
             setTransparency: { [weak self] value in
                 guard let self else { return }
-                self.defaults.set(min(max(value, 0), PanelAppearance.maxTransparency), forKey: PanelAppearance.defaultsKey)
-                self.refreshModel()
+                let clamped = min(max(value, 0), PanelAppearance.maxTransparency)
+                self.defaults.set(clamped, forKey: PanelAppearance.defaultsKey)
+                // Only this value changed; a full refresh on every drag step is wasted work.
+                if self.model.transparency != clamped { self.model.transparency = clamped }
             },
             setIconShown: { [weak self] shown in
                 guard let self else { return }
@@ -521,7 +526,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self?.refreshModel()
             },
             changeHotkey: { [weak self] in self?.changeHotkey() },
-            recheckOrca: { [weak self] in self?.refreshOrcaStatus() },
+            recheckOrca: { [weak self] in
+                // Orca may have just started: ask for the bots and chats again too.
+                self?.refreshOrcaStatus()
+                self?.refreshDirectory()
+            },
             openSettings: { [weak self] page in
                 self?.popover.close(openingSettings: true)
                 self?.showSettings(page: page)
@@ -542,6 +551,14 @@ final class AppController: NSObject, NSApplicationDelegate {
             quit: { NSApp.terminate(nil) })
     }
 
+    /// True when the two lists would look different (titles, details, badges, order).
+    private static func shownDifferently(_ a: DestinationList, _ b: DestinationList) -> Bool {
+        func key(_ list: [Destination]) -> [String] {
+            list.map { [$0.address, $0.label, $0.detail ?? "", $0.agent ?? "", $0.repo ?? ""].joined(separator: "\u{1F}") }
+        }
+        return key(a.bots) != key(b.bots) || key(a.projectLeads) != key(b.projectLeads) || key(a.others) != key(b.others)
+    }
+
     private var onDeviceCache: (at: Date, languages: Set<SpeechLanguage>)?
 
     /// Recomputes every value the popover and the settings window show from the
@@ -560,8 +577,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         set(\.hotkeyNote, notes.isEmpty ? nil : notes.joined(separator: " · "))
 
         let resolution = currentResolution()
-        set(\.destinations, DestinationList.make(directory: directory, query: model.destinationQuery))
-        set(\.currentDestination, resolution.destination)
+        // Destination equality ignores detail, agent and repo; what is shown does not.
+        let list = DestinationList.make(directory: directory, query: model.destinationQuery)
+        if Self.shownDifferently(model.destinations, list) { model.destinations = list }
+        if model.currentDestination != resolution.destination
+            || model.currentDestination.detail != resolution.destination.detail {
+            model.currentDestination = resolution.destination
+        }
         if case .missing(let label)? = resolution.notice {
             set(\.destinationNotice, "„\(label)“ gibt es nicht mehr – sende an Chief of Staff")
         } else {
@@ -616,6 +638,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func showSettings(page: SettingsPage? = nil) {
         settingsOpen = true
+        _ = engineInputs(refresh: true)  // installed models may have changed
         refreshDirectory()
         refreshOrcaStatus()
         refreshModel()
@@ -633,7 +656,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         switch row.access {
         case .allowed: break
         case .notAsked:
-            if kind == .microphone { AppleEngine.requestMicrophoneAccess() } else { AppleEngine.requestSpeechAccess() }
+            let refresh: @Sendable () -> Void = { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshModel() } }
+            }
+            if kind == .microphone { AppleEngine.requestMicrophoneAccess(then: refresh) } else { AppleEngine.requestSpeechAccess(then: refresh) }
         case .denied: openPrivacyPane(row.pane)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -768,7 +794,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         // A newer synchronous read wins over this older one.
-                        if self.snapshotVersion == startedAt { self.store(inputs) }
+                        if self.snapshotVersion == startedAt {
+                            self.store(inputs)
+                            self.refreshModel()
+                        }
                         self.snapshotRefreshing = false
                     }
                 }
@@ -818,6 +847,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             // The replaced engine is only dropped: requests still running on it
             // finish, and it frees its models when the last one is gone.
+            engine.onLoadedChanged = { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshModel() } }
+            }
             localEngines[model.folderName] = engine
         }
         return (engine, resolution, nil)

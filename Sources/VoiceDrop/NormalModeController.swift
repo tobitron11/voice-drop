@@ -23,6 +23,8 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         /// Audio is being captured (mic on and the stream running) or not. Paused
         /// and push-to-talk idle are false. Called only when the value changes.
         var recordingChanged: (Bool) -> Void
+        /// A setting the panel writes (the lock) changed.
+        var preferencesChanged: () -> Void
     }
 
     private struct Attachment {
@@ -87,8 +89,11 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
 
     // MARK: Open and close
 
-    func open() {
-        previousApp = NSWorkspace.shared.frontmostApplication
+    /// `returningTo`: the app to give the focus back to, when the frontmost app
+    /// right now is Voice Drop itself (opened from the popover).
+    func open(returningTo app: NSRunningApplication? = nil) {
+        let front = NSWorkspace.shared.frontmostApplication
+        previousApp = front == NSRunningApplication.current ? (app ?? front) : front
         chip.title = hooks.destinationLabel()
         background.alphaValue = PanelAppearance.opacity(transparency: hooks.transparency())
         updateMicUI()
@@ -116,6 +121,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         preview?.close()
         _ = mic.close()
         stream.cancel()
+        updateMicUI()  // stops the waveform's display link and the mic pulse
         reportRecording()
         if label == nil {
             // Discarded: files written for a failed send go too.
@@ -346,8 +352,11 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     }
 
     @objc private func toggleLock() {
+        var next = mic
+        _ = next.toggleLock()
+        defaults.set(!next.locked, forKey: PanelMic.defaultsKey)  // saved before anything is reported
         apply(mic.toggleLock())
-        defaults.set(!mic.locked, forKey: PanelMic.defaultsKey)
+        hooks.preferencesChanged()
         panel.makeFirstResponder(textView)
     }
 
