@@ -13,7 +13,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let escapeKeys = [HotkeyCenter(), HotkeyCenter()]
     private let recorder = Recorder()
     private let hud = HUDPanel()
-    private var statusItem: NSStatusItem?
+    private lazy var statusItemController = StatusItemController { _ in }
     private let defaults = UserDefaults.standard
 
     private var hotkey = Hotkey.default
@@ -421,34 +421,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Creates or removes the status item to match the stored setting.
     private func applyIconSetting() {
         if iconShown {
-            if statusItem == nil { setUpStatusItem() }
-        } else if let item = statusItem {
-            NSStatusBar.system.removeStatusItem(item)
-            statusItem = nil
+            if statusItemController.button == nil { setUpStatusItem() }
+        } else {
+            statusItemController.hide()
         }
     }
 
     private func setUpStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         mainMenu.delegate = self
         mainMenu.autoenablesItems = false
         sendToMenu.autoenablesItems = false
         sendToItem.submenu = sendToMenu
-        item.menu = mainMenu
-        statusItem = item
+        statusItemController.menu = mainMenu
+        statusItemController.show()
         updateStatusIcon()
         rebuildMainMenu()
     }
 
-    /// The waveform, or a warning variant while Orca can't be reached.
+    /// The drop icon, with an amber badge while Orca can't be reached.
     private func updateStatusIcon() {
-        guard let button = statusItem?.button else { return }
         let notice = orcaStatus?.notice
-        let names = notice == nil ? ["waveform"] : ["waveform.badge.exclamationmark", "exclamationmark.triangle", "waveform"]
-        let image = names.lazy.compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: "Voice Drop") }.first
-        image?.isTemplate = true
-        button.image = image
-        button.toolTip = notice.map { "Voice Drop – \($0)" } ?? "Voice Drop"
+        statusItemController.state = notice == nil ? .idle : .unreachable
+        statusItemController.toolTip = notice.map { "Voice Drop – \($0)" } ?? "Voice Drop"
         rebuildMainMenu()
     }
 
