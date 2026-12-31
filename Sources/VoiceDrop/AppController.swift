@@ -35,9 +35,16 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var directoryGeneration = 0
     private var appliedDirectoryGeneration = 0
     var onOrcaStatusChanged: (() -> Void)?
-    private var shownOrcaStatus: OrcaStatus?
     private var launchNoticePending = false
-    private var settings: SettingsWindowController?
+    private lazy var settings: SettingsWindowHost = {
+        let host = SettingsWindowHost(model: model)
+        host.onClose = { [weak self] in
+            guard let self else { return }
+            self.settingsOpen = false
+            self.handFocusBack()
+        }
+        return host
+    }()
 
     // Speech engines
     private var localEngines: [String: LocalModelEngine] = [:]
@@ -92,12 +99,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         onOrcaStatusChanged = { [weak self] in
             guard let self else { return }
             self.updateStatusIcon()
-            // Only redraw the window when what it shows has changed, so a
-            // popup the user has open is not rebuilt for nothing.
-            if self.orcaStatus != self.shownOrcaStatus {
-                self.shownOrcaStatus = self.orcaStatus
-                self.settings?.refresh()
-            }
             self.refreshModel()
             self.showLaunchNoticeIfDue()
         }
@@ -340,7 +341,6 @@ final class AppController: NSObject, NSApplicationDelegate {
                     guard generation > self.appliedDirectoryGeneration else { done?(); return }
                     self.appliedDirectoryGeneration = generation
                     self.loadingDirectory = generation != self.directoryGeneration
-                    let before = (self.directory, self.orcaReachable)
                     switch result {
                     case .success(let directory):
                         self.directory = directory
@@ -351,8 +351,6 @@ final class AppController: NSObject, NSApplicationDelegate {
                     }
                     if let chipMenu = self.chipMenu { self.fillSendToMenu(chipMenu) }
                     self.normalMode?.destinationChanged()
-                    // Redraw the window only on a real change, so an open popup survives.
-                    if before.0 != self.directory || before.1 != self.orcaReachable { self.settings?.refresh() }
                     self.refreshModel()
                     done?()
                 }
@@ -413,7 +411,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.hotkeyRegistered = true
             self.hotkeySettingInvalid = false
             self.defaults.set(new.spec, forKey: Keys.hotkey)
-            self.settings?.refresh()
             self.refreshModel()
             return nil
         }
@@ -619,67 +616,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func showSettings(page: SettingsPage? = nil) {
         settingsOpen = true
-        if let page { model.page = page }
-        if settings == nil {
-            settings = SettingsWindowController(hooks: settingsHooks())
-        }
         refreshDirectory()
         refreshOrcaStatus()
-        settings?.show()
-    }
-
-    private func settingsHooks() -> SettingsWindowController.Hooks {
-        .init(
-            orcaNotice: { [weak self] in self?.orcaStatus?.notice },
-            recheckOrca: { [weak self] in self?.refreshOrcaStatus() },
-            changeHotkey: { [weak self] in self?.changeHotkey() },
-            hotkeyText: { [weak self] in
-                guard let self else { return "" }
-                let shown = KeyboardLayout.display(self.hotkey)
-                return self.hotkeyRegistered ? shown : "\(shown) (belegt, nicht aktiv)"
-            },
-            destinationMenu: { [weak self] in
-                let menu = NSMenu()
-                menu.autoenablesItems = false
-                self?.fillSendToMenu(menu)
-                return menu
-            },
-            microphoneMenu: { [weak self] in self?.microphoneMenu() ?? NSMenu() },
-            languageMenu: { [weak self] in self?.languageMenu() ?? NSMenu() },
-            engineMenu: { [weak self] in self?.engineMenu() ?? NSMenu() },
-            engineNote: { [weak self] in self?.engineNote() },
-            permissions: { [weak self] in
-                (self?.permissionRows ?? []).map { row in
-                    let state: String
-                    switch row.access {
-                    case .allowed: state = "erlaubt"
-                    case .denied: state = "abgelehnt"
-                    case .notAsked: state = "noch nicht gefragt"
-                    }
-                    return (name: row.name, state: state, actionable: row.access != .allowed)
-                }
-            },
-            permissionClicked: { [weak self] index in
-                guard let self, self.permissionRows.indices.contains(index) else { return }
-                self.permissionClicked(self.permissionRows[index].kind)
-            },
-            panelTransparency: { [weak self] in self?.panelTransparency ?? 0 },
-            setPanelTransparency: { [weak self] value in
-                self?.defaults.set(min(max(value, 0), PanelAppearance.maxTransparency), forKey: PanelAppearance.defaultsKey)
-            },
-            iconShown: { [weak self] in self?.iconShown ?? true },
-            setIconShown: { [weak self] shown in
-                guard let self else { return }
-                self.defaults.set(shown, forKey: Keys.showMenuBarIcon)
-                self.applyIconSetting()
-                self.updateStatusIcon()
-            },
-            quit: { NSApp.terminate(nil) },
-            closed: { [weak self] in
-                guard let self else { return }
-                self.settingsOpen = false
-                self.handFocusBack()
-            })
+        refreshModel()
+        settings.show(page: page)
     }
 
     private var permissionRows: [(kind: PermissionRow.Kind, name: String, access: Recorder.Access, pane: String)] {
@@ -718,7 +658,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         return .init(destination: stored, notice: orcaReachable == false ? .orcaUnreachable : nil)
     }
 
-    /// The destination list for the panel's chip (and the old settings window).
+    /// The destination list for the panel's chip.
     private func fillSendToMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         let resolution = currentResolution()
@@ -776,7 +716,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         defaults.set(destination.address, forKey: Keys.destination)
         defaults.set(destination.label, forKey: Keys.destinationLabel)
         normalMode?.destinationChanged()
-        settings?.refresh()
         refreshModel()
     }
 
@@ -887,7 +826,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// The model would not load: Apple takes over until the model is chosen again.
     private func localEngineFailed(_ key: String) {
         failedModels.insert(key)
-        settings?.refresh()
         refreshModel()
         // Shown now if idle, else right after the current drop or panel ends.
         pendingEnginePill = "Modell nicht geladen – Apple"
@@ -914,35 +852,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func engineMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        let inputs = engineInputs(refresh: true)
-        let choice = engineChoice
-
-        func add(_ title: String, _ value: EngineChoice, checked: Bool) {
-            let item = NSMenuItem(title: title, action: #selector(chooseEngine(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = value.stored
-            item.state = checked ? .on : .off
-            menu.addItem(item)
-        }
-
-        add("Apple (auf dem Gerät)", .apple, checked: choice == .apple)
-        if let orca = inputs.orca, let model = inputs.models.first(where: { $0.folderName == orca.sttModel }) {
-            add("Wie Orca: \(model.displayName)", .orca, checked: choice == .orca)
-        }
-        if !inputs.models.isEmpty { menu.addItem(.separator()) }
-        for model in inputs.models {
-            add(model.displayName, .model(folder: model.folderName), checked: choice == .model(folder: model.folderName))
-        }
-        return menu
-    }
-
-    @objc private func chooseEngine(_ sender: NSMenuItem) {
-        applyEngine(EngineChoice(stored: sender.representedObject as? String))
-    }
-
     private func applyEngine(_ choice: EngineChoice) {
         defaults.set(choice.stored, forKey: Keys.speechEngine)
         // Choosing a model again gives a model that failed to load another try,
@@ -954,47 +863,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         // The speech prompt, if Apple is now the engine and nothing was asked yet.
         if case .apple = currentEngine().resolution.engine { AppleEngine.requestSpeechAccess() }
         preloadLocalEngine()
-        settings?.refresh()
         refreshModel()
     }
 
     // MARK: Microphone
-
-    private func microphoneMenu() -> NSMenu {
-        let devices = AudioDevices.inputs()
-        let storedUID = defaults.string(forKey: Keys.inputDeviceUID)
-        let choice = AudioDeviceChoice.resolve(storedUID: storedUID, available: devices)
-
-        let submenu = NSMenu()
-        submenu.autoenablesItems = false
-        if choice.storedDeviceMissing {
-            let name = defaults.string(forKey: Keys.inputDeviceName) ?? "Chosen microphone"
-            submenu.addItem(info("\(name) not connected – using system default"))
-            submenu.addItem(.separator())
-        }
-        let systemDefault = NSMenuItem(title: "System default", action: #selector(chooseDevice(_:)), keyEquivalent: "")
-        systemDefault.target = self
-        systemDefault.state = choice.device == nil ? .on : .off
-        submenu.addItem(systemDefault)
-        submenu.addItem(.separator())
-        for device in devices {
-            let item = NSMenuItem(title: device.name, action: #selector(chooseDevice(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = [device.uid, device.name]
-            item.state = choice.device?.uid == device.uid ? .on : .off
-            submenu.addItem(item)
-        }
-
-        return submenu
-    }
-
-    @objc private func chooseDevice(_ sender: NSMenuItem) {
-        if let pair = sender.representedObject as? [String], pair.count == 2 {
-            applyMicrophone(uid: pair[0], name: pair[1])
-        } else {
-            applyMicrophone(uid: nil)
-        }
-    }
 
     /// nil = system default. The name is looked up when only the UID is given.
     private func applyMicrophone(uid: String?, name: String? = nil) {
@@ -1012,26 +884,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     // MARK: Language
-
-    private func languageMenu() -> NSMenu {
-        let current = recorder.language
-        let submenu = NSMenu()
-        submenu.autoenablesItems = false
-        for language in SpeechLanguage.allCases {
-            let onDevice = Recorder.onDeviceAvailable(language)
-            let title = language.menuTitle + (onDevice ? "" : " – no on-device model")
-            let item = NSMenuItem(title: title, action: #selector(chooseLanguage(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = language.rawValue
-            item.state = language == current ? .on : .off
-            submenu.addItem(item)
-        }
-        return submenu
-    }
-
-    @objc private func chooseLanguage(_ sender: NSMenuItem) {
-        applyLanguage(SpeechLanguage.from(stored: sender.representedObject as? String))
-    }
 
     private func applyLanguage(_ language: SpeechLanguage) {
         defaults.set(language.rawValue, forKey: Keys.language)
