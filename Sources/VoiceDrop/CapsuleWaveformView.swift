@@ -6,12 +6,7 @@ import VoiceDropCore
 /// refresh only while `active`; otherwise it shows faint flat bars and costs
 /// nothing. All smoothing and bar mapping lives in `WaveformModel`.
 final class CapsuleWaveformView: NSView {
-    // TODO(VDStyle): switch to VDStyle.gradient when Task 6 lands
-    private static let gradient = NSGradient(colors: [
-        NSColor(srgbRed: 0x59 / 255, green: 0xC7 / 255, blue: 0xFF / 255, alpha: 1),
-        NSColor(srgbRed: 0x7A / 255, green: 0x6B / 255, blue: 0xFF / 255, alpha: 1),
-        NSColor(srgbRed: 0xFF / 255, green: 0x6F / 255, blue: 0xA8 / 255, alpha: 1),
-    ])!
+    private static let gradient = NSGradient(colors: VDStyle.gradientStops)!
 
     private let fixedBarCount: Int?
     private var model = WaveformModel()
