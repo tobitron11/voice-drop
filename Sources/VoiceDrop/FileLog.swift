@@ -15,6 +15,14 @@ enum FileLog {
         write(ErrorLog.line(message, code: code))
     }
 
+    /// A line Core built for the log under the same privacy rule (no
+    /// transcript, runtime values cut to safe characters), e.g. a send receipt.
+    static func record(_ line: String) {
+        queue.async { write(line) }  // never holds up the UI
+    }
+
+    private static let queue = DispatchQueue(label: "local.voicedrop.filelog")
+
     private static func write(_ line: String) {
         let data = Data(line.utf8)
         let fm = FileManager.default

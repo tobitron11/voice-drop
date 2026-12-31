@@ -2,7 +2,7 @@ import Foundation
 
 // Logic behind Normal Mode, the quick-entry panel that a tap on the hotkey opens.
 
-/// The text that goes to `inbox`: what was typed or spoken, then the attachment block.
+/// The text that goes to the Orca chat: what was typed or spoken, then the attachment block.
 public enum MessageBody {
     public static let attachmentsHeading = "Anhänge:"
 

@@ -1,6 +1,6 @@
 # Voice Drop
 
-A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey in any app, speak, let go. The speech is turned into text on this Mac and handed to `~/fde-workspace/bin/inbox`, which passes it to the Chief of Staff or to another bot or chat you picked.
+A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey in any app, speak, let go. The speech is turned into text on this Mac and written straight into the Orca chat you picked: the Chief of Staff's Home Chat by default, or another bot or chat. It shows up there as if you had typed it.
 
 ## What it does
 
@@ -16,11 +16,11 @@ Quick Mode:
 
 - Once you have held it for 0.3 s, a pill appears below the menu bar: a pulsing dot, `Hört zu`, a live waveform and an `esc` key cap (`abbrechen`). A tap that opens the panel never shows it. It never takes focus from the app you are in.
 - **Esc cancels** while you hold the hotkey and during the short wait after you let go (until the text is sent). The pill says `Abgebrochen`; nothing is sent. Press the hotkey again to start over. Esc belongs to Voice Drop only during that time, with or without the hotkey's modifiers still held; the rest of the time other apps keep it.
-- Let go: Voice Drop waits up to 3 s (12 s with a local speech model, whose first use can take a few seconds) for the final text, then calls the inbox. The pill shows:
+- Let go: Voice Drop waits up to 3 s (12 s with a local speech model, whose first use can take a few seconds) for the final text, then sends it. The pill shows:
   - `Verarbeite…` with a spinner (Esc still cancels), then `Sende…`
   - `✓ An <destination>` with a green check for 1.5 s, then fades out
   - `Nichts verstanden` when no text came out
-  - `✗ …` with a short reason on an error: the inbox script's own line (for example `✗ Orca läuft nicht`), or `✗ Inbox Fehler (<code>)`
+  - `✗ …` with a short reason on an error (`Orca läuft nicht`, `Senden fehlgeschlagen`, `Zustellung unklar – im Chat prüfen`). Quick Mode then copies the text to the clipboard so nothing is lost, unless you copied something else meanwhile.
 
 ### Normal Mode
 
@@ -72,13 +72,13 @@ The default is `bot:Chief of Staff`. The choice is stored in `defaults` as `dest
 - If Orca can't be reached, the popover shows `Orca läuft nicht` and the stored choice stays as it is.
 - Before a drop to anything but the Chief of Staff, Voice Drop checks the destination with Orca the same way.
 
-The inbox call is always `inbox --to <address> <text>`, the Chief of Staff included.
+Sending is `orca agent send --id=orca_session_id:<chat> --text=<text> --json`, the text unchanged (written as `--name=value`, so a text that starts with `--` stays text). For a bot the chat is its Home Chat, looked up with `orca bot chats --bot=<name> --json` for every send. There is no file, no automation and no relay terminal. Voice Drop never sends a drop a second time: when Orca can't say whether it took the message, Voice Drop asks once with `--retry-request <id>`, which only replays that send. If it stays unclear, the pill says `Zustellung unklar – im Chat prüfen`. Each send writes one line to `~/Library/Logs/VoiceDrop.log` (`SENT` or `SEND-FAILED`, the destination, Orca's request id or error code, the time it took), never the text.
 
 ### Privacy
 
 - Recognition is on-device only, in the language from the settings window: Apple's recognizer with `requiresOnDeviceRecognition = true`, or a local model (see **Speech engines**). If the Mac has no on-device model for it, Voice Drop refuses with `Lokale Erkennung nicht verfügbar`. It never falls back to Apple's servers.
-- No network calls, no telemetry, no hooks. The only processes it starts are the inbox script and the read-only `orca … list --json` and `orca status --json` calls. Orca's own files are only read (see **Speech engines**).
-- Every process is started directly with an argument array, no shell. Of the inbox output only the first line is kept, to show it in the pill or the panel on an error; it is never logged.
+- No network calls, no telemetry, no hooks. The only processes it starts are the Orca CLI: `orca agent send` for a drop, `orca bot chats` to find a bot's Home Chat, and the read-only `orca … list --json` and `orca status --json` calls. Orca's own files are only read (see **Speech engines**).
+- Every process is started directly with an argument array, no shell. Of Orca's answer only the request id or the error code is kept, for the log line.
 - Attachments stay on this Mac, in `~/.fde-workspace/attachments` (folder 700, files 600). Only their paths go into the message.
 - Errors go to `~/Library/Logs/VoiceDrop.log`: a fixed message plus an error domain and code. Never the text you spoke.
 
@@ -94,6 +94,8 @@ The inbox call is always `inbox --to <address> <text>`, the Chief of Staff inclu
 - **Über**: version, privacy, the bundled licenses, the error log, and **Sprachprotokoll (Fehlersuche)** (`debugSpeech`): writes what the recognizer reports and what Voice Drop made of it to `~/Library/Logs/VoiceDrop-speech.log` (mode 600). It contains what you said; it stays on this Mac.
 
 With the icon switched off (`defaults write local.voicedrop showMenuBarIcon -bool false`) there is no status item and no Dock icon; open the app again (`open -a "Voice Drop"`, Spotlight) to get the window back; **Voice Drop beenden** is at the bottom of its sidebar.
+
+**Language.** Voice Drop's texts come in German and English. **Allgemein → Sprache der App** switches between System, Deutsch and English (`defaults write local.voicedrop appLanguage en`, or `de`, or `system`). System follows the Mac: German if it prefers German, English otherwise. The change applies at once; macOS's own dialogs (the permission prompts, the file picker) follow from the next launch. The German texts are the source: the English ones live in `Resources/en.lproj/Localizable.strings`, keyed by the German text.
 
 When Orca can't be reached, Voice Drop says so: the popover's status and alert row, the card on **Senden an**, the amber badge on the icon, the `✗` pill on a failed drop, and, with the icon hidden, one pill at launch. `Orca läuft nicht` means the CLI is there but the app or its runtime doesn't answer; `Orca nicht gefunden` means the CLI path isn't an executable. Dictation keeps working; only sending needs Orca.
 
@@ -124,7 +126,7 @@ make install       # copies it to ~/Applications and prints the login-item steps
 
 Layout:
 
-- `Sources/VoiceDropCore`: pure logic with tests. Hotkey parsing, the send decision (hold time, empty text), the inbox command and its runner, Orca JSON parsing and the destination fallback, the input device and language choice, Normal Mode (message body, attachment files, mic lock, panel placement), the drop state machine, the log line format.
+- `Sources/VoiceDropCore`: pure logic with tests. Hotkey parsing, the send decision (hold time, empty text), sending to Orca (`OrcaSender`), Orca JSON parsing and the destination fallback, the input device and language choice, Normal Mode (message body, attachment files, mic lock, panel placement), the drop state machine, the log line format.
 - `Sources/VoiceDrop`: the app. Carbon hotkey, Core Audio device list, AVAudioEngine plus Speech, the Quick Mode pill, the Normal Mode panel, the status icon, and the popover and settings window (SwiftUI, hosted in AppKit).
 - `Resources/Info.plist`: bundle id `local.voicedrop`, `LSUIElement`, German permission texts.
 
@@ -145,7 +147,7 @@ To start it at login: System Settings > General > Login Items > Open at Login > 
 
 1. Open the app. macOS asks for **Speech Recognition** and **Microphone** access. Allow both. If you missed a prompt, open **Einstellungen… → Allgemein**: a permission that isn't allowed has a button that asks again or opens the right pane in System Settings.
 2. On-device recognition needs the speech model for the language. If the Language line says `not available on-device`, go to System Settings > Keyboard > Dictation, turn Dictation on, add the language (German (Deutschland) or English (US)) and let it download. Then quit and reopen Voice Drop.
-3. Check that the inbox works on its own: `~/fde-workspace/bin/inbox` needs an automation id (`FDE_INBOX_AUTOMATION` or `~/.fde-workspace/inbox-automation-id`). Without one it saves the note but exits 1, and the pill shows `✗ Inbox Fehler (1)`.
+3. Make sure Orca is running (the popover says `Bereit`).
 4. Hold the hotkey, say a sentence, let go.
 
 The app is ad-hoc signed. After each rebuild macOS may see it as a new app and ask for the permissions again. If it doesn't ask and recording fails, reset and reopen:
@@ -175,16 +177,10 @@ Microphone: the menu stores the device UID. If that device isn't connected, the 
 
 Language: `defaults write local.voicedrop language en-US` (or `de-DE`, the default).
 
-Inbox path (default `~/fde-workspace/bin/inbox`), read on each send:
-
-```sh
-defaults write local.voicedrop inboxPath "~/bin/my-inbox"
-```
-
 Orca CLI path (default `/Applications/Orca.app/Contents/Resources/bin/orca`):
 
 ```sh
 defaults write local.voicedrop orcaPath "/path/to/orca"
 ```
 
-The environment variables `VOICEDROP_INBOX` and `VOICEDROP_ORCA` override these. The tests run stub scripts in a temp folder and use made-up Orca JSON; they never call the real inbox or Orca.
+The environment variable `VOICEDROP_ORCA` overrides it. The tests run a stub `orca` in a temp folder and use made-up Orca JSON; they never call the real Orca.

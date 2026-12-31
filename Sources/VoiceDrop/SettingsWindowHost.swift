@@ -1,4 +1,5 @@
 import AppKit
+import VoiceDropCore
 import SwiftUI
 
 /// The one settings window: dark glass, a SwiftUI sidebar and pages inside.
@@ -11,8 +12,11 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
 
     /// Called when the window closes; `AppController` hands the focus back.
     var onClose: (() -> Void)?
+    /// Called when the window stops being the key window.
+    var onResignKey: (() -> Void)?
 
     var isVisible: Bool { window.isVisible }
+    var isKey: Bool { window.isKeyWindow }
 
     init(model: AppModel) {
         self.model = model
@@ -21,13 +25,13 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         super.init()
-        window.title = "Voice Drop – Einstellungen"
+        window.title = L10n.t("Voice Drop – Einstellungen")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        window.isOpaque = true
+        window.backgroundColor = VDStyle.windowBackground
         window.delegate = self
         VDStyle.makeDark(window)
         let hosting = NSHostingController(rootView: SettingsView(model: model))
@@ -45,6 +49,10 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        onResignKey?()
     }
 
     func windowWillClose(_ notification: Notification) {

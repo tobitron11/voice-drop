@@ -1,4 +1,5 @@
 import AppKit
+import VoiceDropCore
 import SwiftUI
 
 /// The settings window's content: a sidebar with the six pages and the page
@@ -14,7 +15,7 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
                 .frame(width: Self.sidebarWidth)
-                .background(Color.black.opacity(0.14))
+                .background(Color(nsColor: VDStyle.sidebarBackground))
                 .overlay(alignment: .trailing) {
                     Rectangle().fill(VDStyle.swiftUILine).frame(width: 1)
                 }
@@ -27,11 +28,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(
-            ZStack {
-                GlassBackground()
-                Color(nsColor: VDStyle.glassTint)
-            })
+        .background(Color(nsColor: VDStyle.windowBackground))
         .preferredColorScheme(.dark)
     }
 
@@ -49,7 +46,7 @@ struct SettingsView: View {
                     Text("Voice Drop")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(VDStyle.swiftUIText)
-                    Text("Einstellungen")
+                    Text(L10n.t("Einstellungen"))
                         .font(.system(size: 11))
                         .foregroundColor(VDStyle.swiftUISecondary)
                 }
@@ -63,15 +60,22 @@ struct SettingsView: View {
             }
             Spacer(minLength: 0)
             Button(action: model.actions.quit) {
-                Text("Voice Drop beenden")
-                    .font(.system(size: 12))
-                    .foregroundColor(VDStyle.swiftUISecondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                HStack(spacing: 7) {
+                    Image(systemName: "power")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(L10n.t("Voice Drop beenden"))
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundColor(VDStyle.swiftUIText)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 9).fill(VDStyle.swiftUIControl))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(VDStyle.swiftUILine, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 9))
             }
             .buttonStyle(.plain)
+            .keyboardShortcut("q", modifiers: .command)
+            .help(L10n.t("Voice Drop beenden (⌘Q)"))
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)

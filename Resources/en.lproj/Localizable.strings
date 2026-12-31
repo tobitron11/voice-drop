@@ -1,0 +1,172 @@
+/* English UI texts. Key: the German source text. */
+
+/* Pill */
+"Hört zu" = "Listening";
+"Verarbeite…" = "Processing…";
+"Sende…" = "Sending…";
+"An %@" = "To %@";
+"Nichts verstanden" = "Nothing understood";
+"Abgebrochen" = "Cancelled";
+"abbrechen" = "cancel";
+
+/* Status and Orca */
+"Bereit" = "Ready";
+"Nimmt auf" = "Recording";
+"Sprich jetzt" = "Speak now";
+"Halten zum Sprechen, tippen fürs Panel" = "Hold to talk, tap for the panel";
+"Aufnehmen geht, Senden nicht" = "Recording works, sending doesn’t";
+"Orca läuft nicht" = "Orca isn’t running";
+"Orca nicht gefunden" = "Orca not found";
+"Orca läuft" = "Orca is running";
+"Orca-Pfad prüfen, dann neu prüfen." = "Check the Orca path, then check again.";
+"Starte Orca, dann ist alles bereit." = "Start Orca and you’re all set.";
+"Starte Orca, dann erscheinen alle Chats" = "Start Orca and all chats will appear";
+"Pfad zur Orca-Programmdatei prüfen" = "Check the path to the Orca program";
+"Bots und Chats werden von Orca gelesen" = "Bots and chats are read from Orca";
+"Neu prüfen" = "Check again";
+"Lade…" = "Loading…";
+"Noch nicht geladen" = "Not loaded yet";
+"„%@“ gibt es nicht mehr – sende an Chief of Staff" = "“%@” no longer exists – sending to Chief of Staff";
+
+/* Inbox errors */
+
+/* Hotkey */
+"Mindestens ⌘, ⌃ oder ⌥ dazunehmen." = "Add at least ⌘, ⌃ or ⌥.";
+"%@ gehört dem System. Bitte ein anderes." = "%@ belongs to the system. Please pick another.";
+"Diese Taste geht nicht. Buchstabe, Zahl, Leertaste oder F-Taste nehmen." = "That key doesn’t work. Use a letter, number, space or F key.";
+"Neue Kombination drücken · Esc bricht ab" = "Press a new combination · Esc cancels";
+"%@ ist schon belegt. Andere Kombination drücken." = "%@ is already taken. Press another combination.";
+"belegt, nicht aktiv" = "taken, not active";
+"Einstellung ungültig, Standard wird benutzt" = "Invalid setting, using the default";
+"Kombination drücken…" = "Press a combination…";
+"Unter 0,3 s ist ein Tipp" = "Under 0.3 s counts as a tap";
+"Tastenkürzel" = "Shortcut";
+"Ändern…" = "Change…";
+
+/* Speech engines and recognition */
+"Live" = "Live";
+"Geladen" = "Loaded";
+"Nicht geladen" = "Not loaded";
+"Text erscheint Wort für Wort" = "Text appears word by word";
+"Wie Orca · %@" = "Like Orca · %@";
+"Folgt Orcas Auswahl · Text pro Satz" = "Follows Orca’s choice · text per sentence";
+"Fest, auch wenn Orca wechselt · Text pro Satz" = "Fixed, even if Orca switches · text per sentence";
+"Automatisch" = "Automatic";
+"Modell nicht geladen – Apple" = "Model not loaded – using Apple";
+"Apple wird benutzt" = "Using Apple";
+"Gewähltes Modell „%@“ nicht gefunden – Apple wird benutzt." = "Chosen model “%@” not found – using Apple.";
+"Orcas Einstellung ist nicht lesbar – Apple wird benutzt." = "Orca’s setting can’t be read – using Apple.";
+"Orcas Modell „%@“ ist nicht installiert – Apple wird benutzt." = "Orca’s model “%@” isn’t installed – using Apple.";
+"Das Silero-VAD-Modell fehlt in Orcas Modellordner – Apple wird benutzt." = "The Silero VAD model is missing from Orca’s model folder – using Apple.";
+"„%@“ ließ sich nicht laden – Apple wird benutzt." = "“%@” couldn’t be loaded – using Apple.";
+"%@ – kein Modell auf dem Gerät" = "%@ – no model on this device";
+"%@: kein Modell auf dem Gerät" = "%@: no model on this device";
+"Lokale Modelle erkennen die Sprache selbst, Apple folgt der Sprache des Macs" = "Local models detect the language themselves, Apple follows the Mac’s language";
+"Erkennung" = "Recognition";
+"Erkennung · %@" = "Recognition · %@";
+"Spracherkennung" = "Speech recognition";
+"Wer Sprache in Text verwandelt. Alles bleibt auf diesem Mac." = "What turns speech into text. Everything stays on this Mac.";
+"Sprache" = "Language";
+
+/* Recorder and engine problems */
+"Spracherkennung erst erlauben" = "Allow speech recognition first";
+"Spracherkennung nicht erlaubt" = "Speech recognition not allowed";
+"Mikrofon erst erlauben" = "Allow the microphone first";
+"Kein Mikrofonzugriff" = "No microphone access";
+"Lokale Erkennung nicht verfügbar" = "On-device recognition unavailable";
+"Kein Mikrofon" = "No microphone";
+"Mikrofon startet nicht" = "Microphone won’t start";
+"Erkennung fehlgeschlagen" = "Recognition failed";
+
+/* Popover */
+"Senden an" = "Send to";
+"Weitere…" = "More…";
+"Einstellungen…" = "Settings…";
+"Beenden" = "Quit";
+"Einstellungen" = "Settings";
+"Voice Drop beenden" = "Quit Voice Drop";
+"Voice Drop beenden (⌘Q)" = "Quit Voice Drop (⌘Q)";
+"Voice Drop – Einstellungen" = "Voice Drop – Settings";
+
+/* Microphone */
+"Mikrofon" = "Microphone";
+"Systemstandard" = "System default";
+"Gewähltes Mikrofon" = "Chosen microphone";
+"%@ nicht verbunden – Systemstandard" = "%@ not connected – using system default";
+
+/* Settings pages */
+"Allgemein" = "General";
+"Aufnahme" = "Recording";
+"Darstellung" = "Appearance";
+"Über" = "About";
+"Tastenkürzel, Menüleiste und Berechtigungen." = "Shortcut, menu bar and permissions.";
+"Sprache der App" = "App language";
+"Sprache von Voice Drop" = "Voice Drop language";
+"System folgt der Sprache des Macs" = "System follows the Mac’s language";
+"Symbol in der Menüleiste" = "Menu bar icon";
+"Ausgeblendet: App erneut öffnen, um hierher zu kommen" = "Hidden: open the app again to get back here";
+"Berechtigungen" = "Permissions";
+"Erlaubt" = "Allowed";
+"Nicht erlaubt" = "Not allowed";
+"Erlauben" = "Allow";
+"Öffnen…" = "Open…";
+"Nur für Apples Erkennung nötig" = "Only needed for Apple’s recognition";
+"Mikrofon und wie das Panel aufnimmt." = "Microphone and how the panel records.";
+"Eingang" = "Input";
+"Beim Öffnen" = "On open";
+"Entspricht dem Schloss im Panel" = "Matches the lock in the panel";
+"Sofort aufnehmen" = "Record right away";
+"Halten zum Sprechen" = "Hold to talk";
+"Abbrechen" = "Cancel";
+"Während du sprichst und solange der Text noch nicht gesendet ist" = "While you speak and until the text is sent";
+"Wohin Sprachnotizen gehen." = "Where voice notes go.";
+"Weitere Chats" = "More chats";
+"Nichts gefunden" = "Nothing found";
+"Chats durchsuchen" = "Search chats";
+"Wie das Panel aussieht." = "What the panel looks like.";
+"Transparenz des Panels" = "Panel transparency";
+"Bitte morgen den Termin bestätigen…" = "Please confirm tomorrow’s appointment…";
+"Über Voice Drop" = "About Voice Drop";
+"Version %@ · Sprachnotizen für deine Orca-Agenten." = "Version %@ · Voice notes for your Orca agents.";
+"Datenschutz" = "Privacy";
+"Erkennung nur auf diesem Mac. Kein Netz, keine Telemetrie." = "Recognition only on this Mac. No network, no telemetry.";
+"Lizenzen" = "Licenses";
+"Anzeigen" = "Show";
+"Fehlerprotokoll" = "Error log";
+"Im Finder" = "In Finder";
+"Sprachprotokoll (Fehlersuche)" = "Speech log (debugging)";
+"Zeichnet auf, was du sagst. Nur auf diesem Mac." = "Records what you say. Only on this Mac.";
+
+/* Quick panel */
+"Sprechen oder tippen…" = "Speak or type…";
+"Tippen, oder Mikrofon halten zum Sprechen…" = "Type, or hold the microphone to speak…";
+"Ziel wählen (ziehen verschiebt das Fenster)" = "Choose destination (drag to move the window)";
+"Entfernen" = "Remove";
+"Anhang konnte nicht gespeichert werden." = "Attachment couldn’t be saved.";
+"Nichts zu senden." = "Nothing to send.";
+"Noch einmal Esc oder ✕: Text verwerfen." = "Esc or ✕ again to discard the text.";
+"Nur Bilder (png, jpg, heic, gif) und PDF." = "Images (png, jpg, heic, gif) and PDF only.";
+"Bild" = "Image";
+"Vorschau nicht möglich." = "Preview not possible.";
+"Klicken: Pause oder weiter" = "Click to pause or resume";
+"Halten zum Sprechen (oder den Hotkey halten)" = "Hold to talk (or hold the hotkey)";
+"Mikrofon sperren" = "Lock microphone";
+"Gesperrt: nimmt dauerhaft auf. Klicken zum Entsperren." = "Locked: records continuously. Click to unlock.";
+"Sperren: dauerhaft aufnehmen" = "Lock: record continuously";
+"Sperren" = "Lock";
+"Schließen" = "Close";
+"Schließen (Esc)" = "Close (Esc)";
+"Bild oder PDF anhängen" = "Attach image or PDF";
+"Senden" = "Send";
+"Senden (Enter)" = "Send (Enter)";
+
+/* Hotkey recording while busy */
+"Erst die laufende Aufnahme beenden, dann ändern" = "Finish the current recording first, then change it";
+
+
+/* Sending straight to Orca */
+"Orca antwortet nicht" = "Orca isn’t answering";
+"„%@“ hat keinen Chat" = "“%@” has no chat";
+"Senden fehlgeschlagen" = "Sending failed";
+"%@ – Text in der Zwischenablage" = "%@ – text copied to the clipboard";
+"Zustellung unklar – im Chat prüfen" = "Delivery unclear – check the chat";

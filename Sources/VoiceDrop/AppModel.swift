@@ -10,12 +10,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: "Allgemein"
-        case .recording: "Aufnahme"
-        case .recognition: "Erkennung"
-        case .destinations: "Senden an"
-        case .appearance: "Darstellung"
-        case .about: "Über"
+        case .general: L10n.t("Allgemein")
+        case .recording: L10n.t("Aufnahme")
+        case .recognition: L10n.t("Erkennung")
+        case .destinations: L10n.t("Senden an")
+        case .appearance: L10n.t("Darstellung")
+        case .about: L10n.t("Über")
         }
     }
 
@@ -68,7 +68,9 @@ struct AppActions {
     var setTransparency: (Double) -> Void
     var setIconShown: (Bool) -> Void
     var setDebugSpeech: (Bool) -> Void
-    var changeHotkey: () -> Void
+    var setAppLanguage: (AppLanguage) -> Void
+    var startHotkeyRecording: () -> Void
+    var cancelHotkeyRecording: () -> Void
     var recheckOrca: () -> Void
     var openSettings: (SettingsPage?) -> Void
     var permission: (PermissionRow.Kind) -> Void
@@ -80,7 +82,7 @@ struct AppActions {
     static func inert() -> AppActions { AppActions(
         chooseDestination: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
         chooseMicrophone: { _ in }, setPushToTalk: { _ in }, setTransparency: { _ in },
-        setIconShown: { _ in }, setDebugSpeech: { _ in }, changeHotkey: {}, recheckOrca: {},
+        setIconShown: { _ in }, setDebugSpeech: { _ in }, setAppLanguage: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
         openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {}, quit: {}) }
 }
 
@@ -92,6 +94,12 @@ final class AppModel: ObservableObject {
     @Published var orcaNotice: String?
     @Published var hotkeyCaps: [String] = []
     @Published var hotkeyNote: String?
+    /// True while the settings window records a new hotkey.
+    @Published var hotkeyRecording = false
+    /// The keys held so far while recording (or a refused combination).
+    @Published var hotkeyPreviewCaps: [String] = []
+    @Published var hotkeyRecordingHint: String?
+    @Published var hotkeyRecordingIsError = false
     @Published var destinationQuery = ""
     @Published var destinations = DestinationList.make(directory: nil, query: "")
     @Published var currentDestination = Destination.chiefOfStaff
@@ -109,6 +117,11 @@ final class AppModel: ObservableObject {
     @Published var permissions: [PermissionRow] = []
     @Published var debugSpeech = false
     @Published var page = SettingsPage.general
+    /// The chosen language of Voice Drop's own texts.
+    @Published var appLanguage = AppLanguage.system
+    /// The language the texts are in right now ("de" or "en"); changing it
+    /// redraws every view, which then reads its texts again.
+    @Published var uiLanguage = "de"
 
     let actions: AppActions
 
@@ -119,8 +132,15 @@ final class AppModel: ObservableObject {
     /// The row of the chosen engine, for the popover's "Erkennung" row.
     var selectedEngineRow: EngineRow? { engineRows.first(where: \.selected) }
 
+    /// True when Apple's recognizer does the work (chosen, or standing in for a
+    /// model that is missing or failed). Only then do Apple's on-device models matter.
+    var appleInUse: Bool {
+        guard let row = selectedEngineRow else { return true }
+        return row.choice == .apple || engineNote != nil
+    }
+
     /// The name of the chosen microphone, "Systemstandard" when none is chosen or it is gone.
     var microphoneTitle: String {
-        microphones.first(where: { $0.uid == microphoneUID })?.name ?? "Systemstandard"
+        microphones.first(where: { $0.uid == microphoneUID })?.name ?? L10n.t("Systemstandard")
     }
 }

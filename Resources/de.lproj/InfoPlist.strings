@@ -1,0 +1,3 @@
+/* German permission texts, the same as in Info.plist. */
+"NSMicrophoneUsageDescription" = "Voice Drop nimmt auf, solange du den Hotkey hältst, und schreibt deine Sprachnotiz lokal auf diesem Mac mit.";
+"NSSpeechRecognitionUsageDescription" = "Voice Drop wandelt deine Sprachnotiz nur auf diesem Mac in Text um und gibt ihn an deinen Chief of Staff weiter. Nichts geht ins Netz.";

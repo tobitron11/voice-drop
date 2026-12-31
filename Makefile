@@ -24,6 +24,7 @@ app: build
 	cp Vendor/transcribe-cpp/lib/*.dylib "$(BUNDLE)/Contents/Frameworks/"
 	cp Vendor/transcribe-cpp/licenses/* "$(BUNDLE)/Contents/Resources/Licenses/"
 	cp Vendor/transcribe-cpp/swift/LICENSE "$(BUNDLE)/Contents/Resources/Licenses/LICENSE.transcribe-cpp-swift"
+	cp -R Resources/de.lproj Resources/en.lproj "$(BUNDLE)/Contents/Resources/"
 	for lib in "$(BUNDLE)"/Contents/Frameworks/*.dylib; do codesign --force --sign - "$$lib"; done
 	codesign --force --sign - "$(BUNDLE)"
 	codesign --verify --strict "$(BUNDLE)"

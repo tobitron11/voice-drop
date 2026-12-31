@@ -50,7 +50,7 @@ final class SpeechStream {
         guard format.sampleRate > 0, format.channelCount > 0 else {
             first.cancel()
             requestID += 1  // its late cancel result must not look current
-            onError?("Kein Mikrofon")
+            onError?(L10n.t("Kein Mikrofon"))
             return false
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: format,
@@ -71,7 +71,7 @@ final class SpeechStream {
         } catch {
             FileLog.error("panel audio engine did not start", error)
             cancel()
-            onError?("Mikrofon startet nicht")
+            onError?(L10n.t("Mikrofon startet nicht"))
             return false
         }
         return true

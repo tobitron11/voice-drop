@@ -138,14 +138,14 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 12))
-            Text(model.status.title == "Orca nicht gefunden"
-                 ? "Orca-Pfad prüfen, dann neu prüfen."
-                 : "Starte Orca, dann ist alles bereit.")
+            Text(model.status.title == L10n.t("Orca nicht gefunden")
+                 ? L10n.t("Orca-Pfad prüfen, dann neu prüfen.")
+                 : L10n.t("Starte Orca, dann ist alles bereit."))
                 .font(.system(size: 12))
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: model.actions.recheckOrca) {
-                Text("Neu prüfen")
+                Text(L10n.t("Neu prüfen"))
                     .font(.system(size: 12))
                     .foregroundColor(VDStyle.swiftUIText)
                     .padding(.horizontal, 10)
@@ -251,10 +251,10 @@ struct PopoverView: View {
                     checked(current.label, true) { model.actions.chooseDestination(current) }
                 }
                 Divider()
-                Button("Weitere…") { model.actions.openSettings(.destinations) }
+                Button(L10n.t("Weitere…")) { model.actions.openSettings(.destinations) }
             } label: {
                 row(color: Color(red: 0x2F / 255, green: 0x9B / 255, blue: 0xFF / 255), symbol: "paperplane.fill",
-                    title: model.currentDestination.label, detail: "Senden an") { chevron }
+                    title: model.currentDestination.label, detail: L10n.t("Senden an")) { chevron }
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
@@ -279,15 +279,15 @@ struct PopoverView: View {
             }
             Divider()
             ForEach(SpeechLanguage.allCases, id: \.rawValue) { language in
-                let title = language.menuTitle + (model.onDeviceLanguages.contains(language) ? "" : " – kein Modell auf dem Gerät")
+                let title = !model.appleInUse || model.onDeviceLanguages.contains(language) ? language.menuTitle : L10n.t("%@ – kein Modell auf dem Gerät", language.menuTitle)
                 checked(title, language == model.language) { model.actions.chooseLanguage(language) }
             }
         } label: {
             row(color: Color(red: 0x6B / 255, green: 0x72 / 255, blue: 0xFF / 255), symbol: "waveform",
                 title: model.engineNote != nil ? "Apple" : (selected?.title ?? "Apple"),
-                detail: model.engineNote != nil ? "Erkennung" : "Erkennung · " + (model.language == .german ? "Deutsch" : "English")) {
+                detail: model.engineNote != nil ? L10n.t("Erkennung") : L10n.t("Erkennung · %@", model.language.shortTitle)) {
                 if model.engineNote != nil {
-                    StatusPill(text: "Apple wird benutzt", tone: .warning)
+                    StatusPill(text: L10n.t("Apple wird benutzt"), tone: .warning)
                 } else if let pill = selected?.pill {
                     StatusPill(text: pill.label, tone: pill == .loaded ? .ok : (pill == .failed ? .warning : .neutral))
                 }
@@ -302,7 +302,7 @@ struct PopoverView: View {
 
     private var microphoneRow: some View {
         Menu {
-            checked("Systemstandard", model.microphoneUID == nil || !model.microphones.contains(where: { $0.uid == model.microphoneUID })) {
+            checked(L10n.t("Systemstandard"), model.microphoneUID == nil || !model.microphones.contains(where: { $0.uid == model.microphoneUID })) {
                 model.actions.chooseMicrophone(nil)
             }
             if !model.microphones.isEmpty { Divider() }
@@ -311,7 +311,7 @@ struct PopoverView: View {
             }
         } label: {
             row(color: Color(nsColor: VDStyle.recording), symbol: "mic.fill",
-                title: model.microphoneTitle, detail: model.microphoneNote ?? "Mikrofon",
+                title: model.microphoneTitle, detail: model.microphoneNote ?? L10n.t("Mikrofon"),
                 detailWarning: model.microphoneNote != nil) { chevron }
         }
         .menuStyle(.button)
@@ -323,8 +323,8 @@ struct PopoverView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            footerButton("Einstellungen…") { model.actions.openSettings(nil) }
-            footerButton("Beenden", action: model.actions.quit)
+            footerButton(L10n.t("Einstellungen…")) { model.actions.openSettings(nil) }
+            footerButton(L10n.t("Beenden"), action: model.actions.quit)
         }
         .padding(.top, 10)
     }

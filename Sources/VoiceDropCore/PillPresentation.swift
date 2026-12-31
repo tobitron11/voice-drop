@@ -17,17 +17,17 @@ public struct PillPresentation: Equatable, Sendable {
         guard let kind else { return nil }
         switch kind {
         case .listening:
-            self.init(.recordingDot, "Hört zu", shimmer: false, waveform: true, esc: escAvailable)
+            self.init(.recordingDot, L10n.t("Hört zu"), shimmer: false, waveform: true, esc: escAvailable)
         case .transcribing:
-            self.init(.spinner, "Verarbeite…", shimmer: true, waveform: false, esc: escAvailable)
+            self.init(.spinner, L10n.t("Verarbeite…"), shimmer: true, waveform: false, esc: escAvailable)
         case .sending:
-            self.init(.spinner, "Sende…", shimmer: false, waveform: false, esc: false)
+            self.init(.spinner, L10n.t("Sende…"), shimmer: false, waveform: false, esc: false)
         case .sent(let label):
-            self.init(.check, "An \(label)", shimmer: false, waveform: false, esc: false)
+            self.init(.check, L10n.t("An %@", label), shimmer: false, waveform: false, esc: false)
         case .nothingUnderstood:
-            self.init(.none, "Nichts verstanden", shimmer: false, waveform: false, esc: false)
+            self.init(.none, L10n.t("Nichts verstanden"), shimmer: false, waveform: false, esc: false)
         case .cancelled:
-            self.init(.none, "Abgebrochen", shimmer: false, waveform: false, esc: false)
+            self.init(.none, L10n.t("Abgebrochen"), shimmer: false, waveform: false, esc: false)
         case .error(let message):
             self.init(.warning, message, shimmer: false, waveform: false, esc: false)
         }

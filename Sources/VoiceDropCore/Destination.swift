@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a voice drop goes: an Orca bot (`bot:<name>`) or one chat
-/// (`orca_session_id:<id>`). The address is what `inbox --to` gets.
+/// (`orca_session_id:<id>`). The address says which Orca chat gets the drop.
 public struct Destination: Equatable, Hashable, Sendable {
     public enum Kind: Equatable, Hashable, Sendable { case bot, chat }
 

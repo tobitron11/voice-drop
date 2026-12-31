@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import Combine
 import VoiceDropCore
 
-/// Wires hotkey, recorder, HUD and inbox to the DropMachine and owns the
+/// Wires hotkey, recorder, HUD and sending to Orca to the DropMachine and owns the
 /// popover model.
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
@@ -40,8 +40,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         let host = SettingsWindowHost(model: model)
         host.onClose = { [weak self] in
             guard let self else { return }
+            self.stopHotkeyRecording()
             self.settingsOpen = false
             self.handFocusBack()
+        }
+        // Recording a hotkey only while the window has the keyboard.
+        host.onResignKey = { [weak self] in
+            guard let self, self.hotkeyMonitor != nil else { return }
+            self.stopHotkeyRecording()
         }
         return host
     }()
@@ -60,8 +66,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var snapshotOrca: OrcaVoiceSettings?
     private var snapshotRefreshing = false
     /// A pill to show as soon as the machine is idle (engine fallback).
-    private var pendingEnginePill: String?
+    /// A "model not loaded" pill to show once the machine is idle. Worded when shown,
+    /// so a language switch in between is respected.
+    private var pendingEnginePill = false
     private var settingsOpen = false
+    private var pageObserver: AnyCancellable?
     private var queryObserver: AnyCancellable?
 
     enum Keys {
@@ -73,15 +82,22 @@ final class AppController: NSObject, NSApplicationDelegate {
         static let language = SpeechLanguage.defaultsKey
         static let showMenuBarIcon = MenuBarIconSetting.defaultsKey
         static let speechEngine = EngineChoice.defaultsKey
+        static let appLanguage = AppLanguage.defaultsKey
         static let debugSpeech = "debugSpeech"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Localization.apply(AppLanguage.from(stored: defaults.string(forKey: Keys.appLanguage)))
         loadHotkey()
         queryObserver = model.$destinationQuery.dropFirst().sink { [weak self] query in
             guard let self else { return }
             // `$destinationQuery` fires before the value is set: use the argument.
             self.model.destinations = DestinationList.make(directory: self.directory, query: query)
+        }
+        // Leaving the Allgemein page ends a hotkey recording there.
+        pageObserver = model.$page.dropFirst().sink { [weak self] page in
+            guard let self, page != .general, self.hotkeyMonitor != nil else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.stopHotkeyRecording() } }
         }
         hotkeys.onPressed = { [weak self] in self?.dispatch(.pressed(at: ProcessInfo.processInfo.systemUptime)) }
         hotkeys.onReleased = { [weak self] in self?.dispatch(.released(at: ProcessInfo.processInfo.systemUptime)) }
@@ -152,10 +168,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         updateEscapeKeys()
         if launchNoticePending { showLaunchNoticeIfDue() }
         refreshStatusState()
-        if let text = pendingEnginePill, case .idle = machine.state {
-            pendingEnginePill = nil
+        if pendingEnginePill, case .idle = machine.state {
+            pendingEnginePill = false
             // Only if Apple is still standing in for the failed model.
-            if case .loadFailed? = currentEngine().problem { dispatch(.failed(text)) }
+            if case .loadFailed? = currentEngine().problem { dispatch(.failed(L10n.t("Modell nicht geladen – Apple"))) }
         }
     }
 
@@ -193,11 +209,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .finishRecording:
             recorder.finish()
         case .send(let text):
+            let clipboardAtStart = NSPasteboard.general.changeCount
             send(text) { [weak self] result in
                 switch result {
                 case .success(let label): self?.dispatch(.sendSucceeded(label: label))
                 case .failure(let failure):
-                    self?.dispatch(.sendFailed(failure.message))
+                    // Quick Mode has nowhere to keep the text: the clipboard does, so
+                    // nothing is lost. Not if you copied something since: that stays.
+                    let pasteboard = NSPasteboard.general
+                    var copied = false
+                    if pasteboard.changeCount == clipboardAtStart {
+                        pasteboard.clearContents()
+                        copied = pasteboard.setString(text.value, forType: .string)
+                    }
+                    self?.dispatch(.sendFailed(copied ? L10n.t("%@ – Text in der Zwischenablage", failure.message) : failure.message))
                     self?.refreshOrcaStatus()
                 }
             }
@@ -294,27 +319,19 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Straight into the chat with `orca agent send`, the text as it is. One
+    /// log line per send says where it went and how; never the text.
     private func deliver(_ text: DropMachine.InboxText, to destination: Destination, done: @escaping SendDone) {
-        let path = InboxCommand.resolvePath(
-            environment: ProcessInfo.processInfo.environment,
-            defaultsValue: defaults.string(forKey: InboxCommand.defaultsKey),
-            home: NSHomeDirectory())
-        let command = InboxCommand(executablePath: path, text: text.value, destination: destination)
         let label = destination.label
-        InboxRunner.run(command) { result in
+        let started = ProcessInfo.processInfo.systemUptime
+        OrcaSender.send(text.value, to: destination, orcaPath: orcaPath) { result in
+            let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    FileLog.record(OrcaSender.logLine(destination: destination, result: result, milliseconds: ms))
                     switch result {
-                    case .success:
-                        done(.success(label))
-                    case .failure(let failure):
-                        switch failure {
-                        case .exit(let code, _): FileLog.error("inbox exited with an error", code: code)
-                        case .notExecutable: FileLog.error("inbox not found or not executable")
-                        case .launchFailed: FileLog.error("inbox could not be launched")
-                        case .timedOut: FileLog.error("inbox timed out")
-                        }
-                        done(.failure(SendFailure(message: failure.hudMessage)))
+                    case .success: done(.success(label))
+                    case .failure(let failure): done(.failure(SendFailure(message: failure.message)))
                     }
                 }
             }
@@ -392,43 +409,97 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Changing the hotkey
 
-    private var hotkeyWindow: HotkeyRecorderWindow?
+    /// Watches the keyboard of the settings window while a new hotkey is recorded.
+    private var hotkeyMonitor: Any?
 
-    /// Opens the recorder. The current hotkey is let go while it is open, so
-    /// pressing it again can be recorded instead of starting a drop.
-    private func changeHotkey() {
-        if hotkeyWindow != nil { return }
-        if case .listening = machine.state {
-            dispatch(.released(at: ProcessInfo.processInfo.systemUptime))
+    /// Records the next key combination right in the settings window. The
+    /// current hotkey is let go meanwhile, so pressing it again is recorded
+    /// instead of starting a drop. A valid, free combination applies at once.
+    private func startHotkeyRecording() {
+        guard hotkeyMonitor == nil else { return }
+        // Not during a drop or with the panel open: the hotkey is in use there
+        // (push-to-talk, Esc to cancel), and letting it go would end or send it.
+        var busy = normalMode != nil
+        switch machine.state {
+        case .idle, .done: break
+        default: busy = true
+        }
+        guard !busy else {
+            model.hotkeyNote = L10n.t("Erst die laufende Aufnahme beenden, dann ändern")
+            return
         }
         hotkeys.suspend()
+        model.hotkeyRecording = true
+        model.hotkeyPreviewCaps = []
+        model.hotkeyRecordingHint = L10n.t("Neue Kombination drücken · Esc bricht ab")
+        model.hotkeyRecordingIsError = false
+        hotkeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self else { return event }
+            return MainActor.assumeIsolated { self.handleHotkeyRecording(event) } ? nil : event
+        }
+        // The window may have lost the keyboard in the meantime: then don't record.
+        if !settings.isKey { stopHotkeyRecording() }
+    }
 
-        let window = HotkeyRecorderWindow(current: hotkey)
-        window.onApply = { [weak self] new in
-            guard let self else { return nil }
-            guard self.hotkeys.register(new) else {
-                return "\(KeyboardLayout.display(new)) ist schon belegt. \(KeyboardLayout.display(self.hotkey)) bleibt."
-            }
-            self.hotkey = new
-            self.updateEscapeKeys()  // its modifiers may have changed
-            self.hotkeyRegistered = true
-            self.hotkeySettingInvalid = false
-            self.defaults.set(new.spec, forKey: Keys.hotkey)
-            self.refreshModel()
-            return nil
+    /// True when the event was used up.
+    private func handleHotkeyRecording(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.type == .flagsChanged {
+            // Show the modifiers as they are held.
+            let carbon = HotkeyCapture.carbonModifiers(fromCocoa: UInt(flags.rawValue))
+            model.hotkeyPreviewCaps = Hotkey(keyCode: 0, modifiers: carbon, keyName: "").keyCaps(keyLabel: nil).filter { !$0.isEmpty }
+            return false
         }
-        window.onClose = { [weak self] in
-            guard let self else { return }
-            // Cancelled, or the new one was taken: the old one comes back.
-            if self.hotkeys.active == nil {
-                self.hotkeyRegistered = self.hotkeys.register(self.hotkey)
-            }
-            self.hotkeyWindow = nil
-            self.refreshModel()
-            self.handFocusBack()
+        // A held key repeating is not a new choice.
+        if event.isARepeat { return true }
+        let plain = flags.intersection([.command, .control, .option, .shift]).isEmpty
+        if plain && event.keyCode == UInt16(kVK_Escape) {
+            stopHotkeyRecording()
+            return true
         }
-        hotkeyWindow = window
-        window.show()
+        // ⌘Q and ⌘W keep their meaning (quit, close): stop recording, let them through.
+        if flags.intersection([.command, .control, .option, .shift]) == .command,
+           let key = event.charactersIgnoringModifiers?.lowercased(), key == "q" || key == "w" {
+            stopHotkeyRecording()
+            return false
+        }
+        switch HotkeyCapture.hotkey(keyCode: event.keyCode, cocoaModifiers: UInt(flags.rawValue)) {
+        case .success(let new):
+            if new == hotkey {
+                stopHotkeyRecording()
+                return true
+            }
+            guard hotkeys.register(new) else {
+                model.hotkeyPreviewCaps = new.keyCaps(keyLabel: KeyboardLayout.label(for: new))
+                model.hotkeyRecordingHint = L10n.t("%@ ist schon belegt. Andere Kombination drücken.", KeyboardLayout.display(new))
+                model.hotkeyRecordingIsError = true
+                return true
+            }
+            hotkey = new
+            updateEscapeKeys()  // its modifiers may have changed
+            hotkeyRegistered = true
+            hotkeySettingInvalid = false
+            defaults.set(new.spec, forKey: Keys.hotkey)
+            stopHotkeyRecording()
+        case .failure(let refusal):
+            model.hotkeyRecordingHint = refusal.hint
+            model.hotkeyRecordingIsError = true
+        }
+        return true
+    }
+
+    /// Ends recording. Without a new hotkey the old one comes back.
+    private func stopHotkeyRecording() {
+        if let hotkeyMonitor { NSEvent.removeMonitor(hotkeyMonitor) }
+        hotkeyMonitor = nil
+        if hotkeys.active == nil {
+            hotkeyRegistered = hotkeys.register(hotkey)
+        }
+        model.hotkeyRecording = false
+        model.hotkeyPreviewCaps = []
+        model.hotkeyRecordingHint = nil
+        model.hotkeyRecordingIsError = false
+        refreshModel()
     }
 
     // MARK: Status item and popover
@@ -493,7 +564,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         controller.mayRestoreFocus = { [weak self] in
             guard let self else { return true }
-            return self.normalMode == nil && self.hotkeyWindow == nil
+            return self.normalMode == nil
         }
         return controller
     }()
@@ -525,7 +596,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self?.defaults.set(on, forKey: Keys.debugSpeech)
                 self?.refreshModel()
             },
-            changeHotkey: { [weak self] in self?.changeHotkey() },
+            setAppLanguage: { [weak self] choice in self?.applyAppLanguage(choice) },
+            startHotkeyRecording: { [weak self] in self?.startHotkeyRecording() },
+            cancelHotkeyRecording: { [weak self] in self?.stopHotkeyRecording() },
             recheckOrca: { [weak self] in
                 // Orca may have just started: ask for the bots and chats again too.
                 self?.refreshOrcaStatus()
@@ -562,6 +635,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         [d.address, d.label, d.detail, d.agent, d.repo]
     }
 
+    /// Voice Drop's own language: saved, applied at once, and handed to macOS
+    /// for its own dialogs (permission prompts, file picker) from the next launch.
+    private func applyAppLanguage(_ choice: AppLanguage) {
+        defaults.set(choice.rawValue, forKey: Keys.appLanguage)
+        if choice == .system {
+            defaults.removeObject(forKey: "AppleLanguages")
+        } else {
+            defaults.set([choice.rawValue], forKey: "AppleLanguages")
+        }
+        Localization.apply(choice)
+        updateStatusIcon()
+        refreshModel()
+    }
+
     private var onDeviceCache: (at: Date, languages: Set<SpeechLanguage>)?
 
     /// Recomputes every value the popover and the settings window show from the
@@ -571,12 +658,15 @@ final class AppController: NSObject, NSApplicationDelegate {
             if model[keyPath: keyPath] != value { model[keyPath: keyPath] = value }
         }
 
+        set(\.appLanguage, AppLanguage.from(stored: defaults.string(forKey: Keys.appLanguage)))
+        set(\.uiLanguage, Localization.active)
+
         set(\.status, StatusSummary.make(orca: orcaStatus, recording: isRecording))
         set(\.orcaNotice, orcaStatus?.notice)
         set(\.hotkeyCaps, hotkey.keyCaps(keyLabel: KeyboardLayout.label(for: hotkey)))
         var notes: [String] = []
-        if !hotkeyRegistered { notes.append("belegt, nicht aktiv") }
-        if hotkeySettingInvalid { notes.append("Einstellung ungültig, Standard wird benutzt") }
+        if !hotkeyRegistered { notes.append(L10n.t("belegt, nicht aktiv")) }
+        if hotkeySettingInvalid { notes.append(L10n.t("Einstellung ungültig, Standard wird benutzt")) }
         set(\.hotkeyNote, notes.isEmpty ? nil : notes.joined(separator: " · "))
 
         let resolution = currentResolution()
@@ -587,7 +677,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             model.currentDestination = resolution.destination
         }
         if case .missing(let label)? = resolution.notice {
-            set(\.destinationNotice, "„\(label)“ gibt es nicht mehr – sende an Chief of Staff")
+            set(\.destinationNotice, L10n.t("„%@“ gibt es nicht mehr – sende an Chief of Staff", label))
         } else {
             set(\.destinationNotice, nil)
         }
@@ -613,8 +703,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         set(\.microphones, devices)
         set(\.microphoneUID, choice.device?.uid)
         if choice.storedDeviceMissing {
-            let name = defaults.string(forKey: Keys.inputDeviceName) ?? "Gewähltes Mikrofon"
-            set(\.microphoneNote, "\(name) nicht verbunden – Systemstandard")
+            let name = defaults.string(forKey: Keys.inputDeviceName) ?? L10n.t("Gewähltes Mikrofon")
+            set(\.microphoneNote, L10n.t("%@ nicht verbunden – Systemstandard", name))
         } else {
             set(\.microphoneNote, nil)
         }
@@ -625,9 +715,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         set(\.permissions, permissionRows.map { row in
             PermissionRow(
                 kind: row.kind, title: row.name,
-                detail: row.kind == .speech ? "Nur für Apples Erkennung nötig" : nil,
+                detail: row.kind == .speech ? L10n.t("Nur für Apples Erkennung nötig") : nil,
                 allowed: row.access == .allowed,
-                actionTitle: { switch row.access { case .allowed: nil; case .notAsked: "Erlauben"; case .denied: "Öffnen…" } }())
+                actionTitle: { switch row.access { case .allowed: nil; case .notAsked: L10n.t("Erlauben"); case .denied: L10n.t("Öffnen…") } }())
         })
         set(\.debugSpeech, defaults.bool(forKey: Keys.debugSpeech))
     }
@@ -648,8 +738,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private var permissionRows: [(kind: PermissionRow.Kind, name: String, access: Recorder.Access, pane: String)] {
-        [(.microphone, "Mikrofon", Recorder.microphoneAccess, "Privacy_Microphone"),
-         (.speech, "Spracherkennung", Recorder.speechAccess, "Privacy_SpeechRecognition")]
+        [(.microphone, L10n.t("Mikrofon"), Recorder.microphoneAccess, "Privacy_Microphone"),
+         (.speech, L10n.t("Spracherkennung"), Recorder.speechAccess, "Privacy_SpeechRecognition")]
     }
 
     /// The button of a permission row: ask, or open the privacy pane when it was denied.
@@ -694,11 +784,11 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         switch resolution.notice {
         case .orcaUnreachable?:
-            menu.addItem(info("Orca läuft nicht"))
+            menu.addItem(info(L10n.t("Orca läuft nicht")))
         case .missing(let label)?:
-            menu.addItem(info("„\(label)“ gibt es nicht mehr – sende an Chief of Staff"))
+            menu.addItem(info(L10n.t("„%@“ gibt es nicht mehr – sende an Chief of Staff", label)))
         case nil where directory == nil:
-            menu.addItem(info(loadingDirectory ? "Lade…" : "Noch nicht geladen"))
+            menu.addItem(info(loadingDirectory ? L10n.t("Lade…") : L10n.t("Noch nicht geladen")))
         case nil:
             break
         }
@@ -722,7 +812,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
 
         menu.addItem(.separator())
-        let other = NSMenuItem(title: "Weitere…", action: #selector(showMoreChats(_:)), keyEquivalent: "")
+        let other = NSMenuItem(title: L10n.t("Weitere…"), action: #selector(showMoreChats(_:)), keyEquivalent: "")
         other.target = self
         menu.addItem(other)
     }
@@ -750,7 +840,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// After a window of ours had to take focus: give it back, unless the
     /// panel is open (it keeps the focus and returns it when it closes).
     private func handFocusBack() {
-        if normalMode == nil, !settingsOpen, hotkeyWindow == nil { NSApp.hide(nil) }
+        if normalMode == nil, !settingsOpen { NSApp.hide(nil) }
     }
 
     /// "Weitere…" in the destination menu: the Settings page "Senden an" lists every chat.
@@ -862,10 +952,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         failedModels.insert(key)
         refreshModel()
         // Shown now if idle, else right after the current drop or panel ends.
-        pendingEnginePill = "Modell nicht geladen – Apple"
+        pendingEnginePill = true
         if case .idle = machine.state {
-            pendingEnginePill = nil
-            dispatch(.failed("Modell nicht geladen – Apple"))
+            pendingEnginePill = false
+            dispatch(.failed(L10n.t("Modell nicht geladen – Apple")))
         }
     }
 
@@ -878,11 +968,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func engineNote() -> String? {
         switch currentEngine().problem {
         case nil: return nil
-        case .notice(.modelMissing(let name))?: return "Gewähltes Modell „\(name)“ nicht gefunden – Apple wird benutzt."
-        case .notice(.orcaSettingsUnreadable)?: return "Orcas Einstellung ist nicht lesbar – Apple wird benutzt."
-        case .notice(.orcaModelNotInstalled(let name))?: return "Orcas Modell „\(name)“ ist nicht installiert – Apple wird benutzt."
-        case .noVAD?: return "Das Silero-VAD-Modell fehlt in Orcas Modellordner – Apple wird benutzt."
-        case .loadFailed(let name)?: return "„\(name)“ ließ sich nicht laden – Apple wird benutzt."
+        case .notice(.modelMissing(let name))?: return L10n.t("Gewähltes Modell „%@“ nicht gefunden – Apple wird benutzt.", name)
+        case .notice(.orcaSettingsUnreadable)?: return L10n.t("Orcas Einstellung ist nicht lesbar – Apple wird benutzt.")
+        case .notice(.orcaModelNotInstalled(let name))?: return L10n.t("Orcas Modell „%@“ ist nicht installiert – Apple wird benutzt.", name)
+        case .noVAD?: return L10n.t("Das Silero-VAD-Modell fehlt in Orcas Modellordner – Apple wird benutzt.")
+        case .loadFailed(let name)?: return L10n.t("„%@“ ließ sich nicht laden – Apple wird benutzt.", name)
         }
     }
 
@@ -891,7 +981,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Choosing a model again gives a model that failed to load another try,
         // with a fresh engine (a fresh once-only failure report).
         failedModels.removeAll()
-        pendingEnginePill = nil
+        pendingEnginePill = false
         _ = engineInputs(refresh: true)
         localEngines.removeAll()  // dropped, not shut down: a running request keeps its engine
         // The speech prompt, if Apple is now the engine and nothing was asked yet.

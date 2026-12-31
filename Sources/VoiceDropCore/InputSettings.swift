@@ -36,6 +36,9 @@ public enum AudioDeviceChoice {
 
 /// The recognition language. On-device only, whichever it is.
 public enum SpeechLanguage: String, CaseIterable, Sendable {
+    /// Local models detect the language themselves; Apple's recognizer uses
+    /// the Mac's language (German or English).
+    case automatic = "auto"
     case german = "de-DE"
     case english = "en-US"
 
@@ -45,8 +48,42 @@ public enum SpeechLanguage: String, CaseIterable, Sendable {
 
     public var menuTitle: String {
         switch self {
+        case .automatic: return L10n.t("Automatisch")
         case .german: return "Deutsch (de-DE)"
         case .english: return "English (en-US)"
+        }
+    }
+
+    /// Short name for the UI: "Automatisch", "Deutsch", "English".
+    public var shortTitle: String {
+        switch self {
+        case .automatic: return L10n.t("Automatisch")
+        case .german: return "Deutsch"
+        case .english: return "English"
+        }
+    }
+
+    /// The locale Apple's recognizer gets. For `.automatic`: the first of the
+    /// Mac's preferred languages that is German or English, else German.
+    public func appleLocale(preferred: [String]) -> String {
+        switch self {
+        case .german, .english: return rawValue
+        case .automatic:
+            for code in preferred {
+                let lower = code.lowercased()
+                if lower.hasPrefix("de") { return SpeechLanguage.german.rawValue }
+                if lower.hasPrefix("en") { return SpeechLanguage.english.rawValue }
+            }
+            return SpeechLanguage.german.rawValue
+        }
+    }
+
+    /// The language code a local model gets as a hint; nil lets it detect the language.
+    public var modelHint: String? {
+        switch self {
+        case .automatic: return nil
+        case .german: return "de"
+        case .english: return "en"
         }
     }
 
