@@ -1,11 +1,12 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import VoiceDropCore
 
 /// Wires hotkey, recorder, HUD and inbox to the DropMachine and owns the
-/// status item menu.
+/// popover model.
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppController: NSObject, NSApplicationDelegate {
     private var machine = DropMachine()
     private let hotkeys = HotkeyCenter()
     /// Esc, only while a Quick Mode drop is running: once as it is, once with
@@ -15,7 +16,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hud = HUDPanel()
     /// True while plain Esc is registered for the running drop (the pill shows its hint then).
     private var escapeRegistered = false
-    private lazy var statusItemController = StatusItemController { _ in }
+    private lazy var statusItemController = StatusItemController { [weak self] button in
+        self?.popover.toggle(from: button)
+    }
     private let defaults = UserDefaults.standard
 
     private var hotkey = Hotkey.default
@@ -52,9 +55,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A pill to show as soon as the machine is idle (engine fallback).
     private var pendingEnginePill: String?
     private var settingsOpen = false
-    private let mainMenu = NSMenu()
-    private let sendToMenu = NSMenu()
-    private let sendToItem = NSMenuItem(title: "Send to", action: nil, keyEquivalent: "")
+    private var queryObserver: AnyCancellable?
 
     enum Keys {
         static let hotkey = "hotkey"
@@ -65,10 +66,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         static let language = SpeechLanguage.defaultsKey
         static let showMenuBarIcon = MenuBarIconSetting.defaultsKey
         static let speechEngine = EngineChoice.defaultsKey
+        static let debugSpeech = "debugSpeech"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         loadHotkey()
+        queryObserver = model.$destinationQuery.dropFirst().sink { [weak self] query in
+            guard let self else { return }
+            // `$destinationQuery` fires before the value is set: use the argument.
+            self.model.destinations = DestinationList.make(directory: self.directory, query: query)
+        }
         hotkeys.onPressed = { [weak self] in self?.dispatch(.pressed(at: ProcessInfo.processInfo.systemUptime)) }
         hotkeys.onReleased = { [weak self] in self?.dispatch(.released(at: ProcessInfo.processInfo.systemUptime)) }
         for center in escapeKeys {
@@ -91,6 +98,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.shownOrcaStatus = self.orcaStatus
                 self.settings?.refresh()
             }
+            self.refreshModel()
             self.showLaunchNoticeIfDue()
         }
         applyIconSetting()
@@ -341,11 +349,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.directory = nil
                         self.orcaReachable = false
                     }
-                    self.rebuildSendToMenu()
                     if let chipMenu = self.chipMenu { self.fillSendToMenu(chipMenu) }
                     self.normalMode?.destinationChanged()
                     // Redraw the window only on a real change, so an open popup survives.
                     if before.0 != self.directory || before.1 != self.orcaReachable { self.settings?.refresh() }
+                    self.refreshModel()
                     done?()
                 }
             }
@@ -387,7 +395,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opens the recorder. The current hotkey is let go while it is open, so
     /// pressing it again can be recorded instead of starting a drop.
-    @objc private func changeHotkey(_ sender: NSMenuItem) {
+    private func changeHotkey() {
         if hotkeyWindow != nil { return }
         if case .listening = machine.state {
             dispatch(.released(at: ProcessInfo.processInfo.systemUptime))
@@ -406,6 +414,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.hotkeySettingInvalid = false
             self.defaults.set(new.spec, forKey: Keys.hotkey)
             self.settings?.refresh()
+            self.refreshModel()
             return nil
         }
         window.onClose = { [weak self] in
@@ -415,13 +424,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.hotkeyRegistered = self.hotkeys.register(self.hotkey)
             }
             self.hotkeyWindow = nil
+            self.refreshModel()
             self.handFocusBack()
         }
         hotkeyWindow = window
         window.show()
     }
 
-    // MARK: Menu
+    // MARK: Status item and popover
 
     private var iconShown: Bool {
         MenuBarIconSetting.isShown(stored: defaults.object(forKey: Keys.showMenuBarIcon))
@@ -432,75 +442,173 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if iconShown {
             if statusItemController.button == nil { setUpStatusItem() }
         } else {
+            popover.close()
             statusItemController.hide()
         }
     }
 
     private func setUpStatusItem() {
-        mainMenu.delegate = self
-        mainMenu.autoenablesItems = false
-        sendToMenu.autoenablesItems = false
-        sendToItem.submenu = sendToMenu
-        statusItemController.menu = mainMenu
         statusItemController.show()
         updateStatusIcon()
-        rebuildMainMenu()
     }
 
     /// The drop icon, with an amber badge while Orca can't be reached.
     private func updateStatusIcon() {
         refreshStatusState()
-        rebuildMainMenu()
     }
 
     /// Audio is being captured by the panel (mic on, not paused, not push-to-talk idle).
     private var panelRecording = false
 
+    /// Audio is being captured: a Quick Mode drop is listening, or the panel records.
+    private var isRecording: Bool {
+        if case .listening = machine.state { return true }
+        return panelRecording
+    }
+
     /// Recording while a drop is listening or the panel captures audio;
     /// otherwise the Orca-based state.
     private func refreshStatusState() {
         let notice = orcaStatus?.notice
-        var listening = false
-        if case .listening = machine.state { listening = true }
-        if listening || panelRecording {
+        if isRecording {
             statusItemController.state = .recording
         } else {
             statusItemController.state = notice == nil ? .idle : .unreachable
         }
         statusItemController.toolTip = notice.map { "Voice Drop – \($0)" } ?? "Voice Drop"
+        refreshModel()
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === mainMenu else { return }
-        rebuildMainMenu()
-        refreshDirectory()
-        refreshOrcaStatus()
+    private lazy var model = AppModel(actions: makeActions())
+    private lazy var popover: PopoverController = {
+        let controller = PopoverController(model: model)
+        controller.onWillShow = { [weak self] in
+            guard let self else { return }
+            // Opening refreshes Orca, the destination list and the engines, as the old menu did.
+            self.model.destinationQuery = ""
+            _ = self.engineInputs(refresh: true)
+            self.refreshModel()
+            self.refreshDirectory()
+            self.refreshOrcaStatus()
+        }
+        controller.mayRestoreFocus = { [weak self] in
+            guard let self else { return true }
+            return self.normalMode == nil && !self.settingsOpen && self.hotkeyWindow == nil
+        }
+        return controller
+    }()
+
+    private func makeActions() -> AppActions {
+        AppActions(
+            chooseDestination: { [weak self] in self?.store($0) },
+            chooseEngine: { [weak self] in self?.applyEngine($0) },
+            chooseLanguage: { [weak self] in self?.applyLanguage($0) },
+            chooseMicrophone: { [weak self] uid in self?.applyMicrophone(uid: uid) },
+            setPushToTalk: { [weak self] on in
+                self?.defaults.set(on, forKey: PanelMic.defaultsKey)
+                self?.refreshModel()
+            },
+            setTransparency: { [weak self] value in
+                guard let self else { return }
+                self.defaults.set(min(max(value, 0), PanelAppearance.maxTransparency), forKey: PanelAppearance.defaultsKey)
+                self.refreshModel()
+            },
+            setIconShown: { [weak self] shown in
+                guard let self else { return }
+                self.defaults.set(shown, forKey: Keys.showMenuBarIcon)
+                self.applyIconSetting()
+                self.updateStatusIcon()
+            },
+            setDebugSpeech: { [weak self] on in
+                self?.defaults.set(on, forKey: Keys.debugSpeech)
+                self?.refreshModel()
+            },
+            changeHotkey: { [weak self] in self?.changeHotkey() },
+            recheckOrca: { [weak self] in self?.refreshOrcaStatus() },
+            openSettings: { [weak self] page in
+                self?.popover.close(openingSettings: true)
+                self?.showSettings(page: page)
+            },
+            permission: { [weak self] kind in self?.permissionClicked(kind) },
+            revealLicenses: {
+                guard let folder = Bundle.main.resourceURL?.appendingPathComponent("Licenses"),
+                      FileManager.default.fileExists(atPath: folder.path) else { return }
+                NSWorkspace.shared.open(folder)
+            },
+            revealErrorLog: {
+                if FileManager.default.fileExists(atPath: FileLog.url.path) {
+                    NSWorkspace.shared.activateFileViewerSelecting([FileLog.url])
+                } else {
+                    NSWorkspace.shared.open(FileLog.url.deletingLastPathComponent())
+                }
+            },
+            quit: { NSApp.terminate(nil) })
     }
 
-    private func rebuildMainMenu() {
-        let menu = mainMenu
-        menu.removeAllItems()
+    private var onDeviceCache: (at: Date, languages: Set<SpeechLanguage>)?
 
-        if let notice = orcaStatus?.notice {
-            menu.addItem(info(notice))
-            menu.addItem(.separator())
+    /// Recomputes every value the popover and the settings window show from the
+    /// current state. Cheap; call it wherever something they show has changed.
+    func refreshModel() {
+        func set<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<AppModel, T>, _ value: T) {
+            if model[keyPath: keyPath] != value { model[keyPath: keyPath] = value }
         }
 
-        let shown = KeyboardLayout.display(hotkey)
-        menu.addItem(info(hotkeyRegistered ? "Hotkey: \(shown)" : "Hotkey: \(shown) (belegt, nicht aktiv)"))
-        if hotkeySettingInvalid { menu.addItem(info("Hotkey setting invalid, using default")) }
-        menu.addItem(.separator())
+        set(\.status, StatusSummary.make(orca: orcaStatus, recording: isRecording))
+        set(\.orcaNotice, orcaStatus?.notice)
+        set(\.hotkeyCaps, hotkey.keyCaps(keyLabel: KeyboardLayout.label(for: hotkey)))
+        var notes: [String] = []
+        if !hotkeyRegistered { notes.append("belegt, nicht aktiv") }
+        if hotkeySettingInvalid { notes.append("Einstellung ungültig, Standard wird benutzt") }
+        set(\.hotkeyNote, notes.isEmpty ? nil : notes.joined(separator: " · "))
 
-        menu.addItem(sendToItem)
-        rebuildSendToMenu()
-        menu.addItem(.separator())
+        let resolution = currentResolution()
+        set(\.destinations, DestinationList.make(directory: directory, query: model.destinationQuery))
+        set(\.currentDestination, resolution.destination)
+        if case .missing(let label)? = resolution.notice {
+            set(\.destinationNotice, "„\(label)“ gibt es nicht mehr – sende an Chief of Staff")
+        } else {
+            set(\.destinationNotice, nil)
+        }
 
-        let settingsItem = NSMenuItem(title: "Einstellungen…", action: #selector(openSettings(_:)), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        quit.target = NSApp
-        menu.addItem(quit)
+        let inputs = engineInputs()
+        let loaded = Set(localEngines.filter { $0.value.isLoaded }.keys)
+        var failed = Set<String>()
+        if let vad = inputs.vad {
+            failed = Set(inputs.models.filter { failedModels.contains($0.fileURL.path + "|" + vad.path) }.map(\.folderName))
+        }
+        set(\.engineRows, EngineRow.rows(choice: engineChoice, installed: inputs.models, orca: inputs.orca, loaded: loaded, failed: failed))
+        set(\.engineNote, engineNote())
+
+        set(\.language, recorder.language)
+        if onDeviceCache == nil || Date().timeIntervalSince(onDeviceCache!.at) > 10 {
+            onDeviceCache = (Date(), Set(SpeechLanguage.allCases.filter { Recorder.onDeviceAvailable($0) }))
+        }
+        set(\.onDeviceLanguages, onDeviceCache?.languages ?? [])
+
+        let devices = AudioDevices.inputs()
+        let storedUID = defaults.string(forKey: Keys.inputDeviceUID)
+        let choice = AudioDeviceChoice.resolve(storedUID: storedUID, available: devices)
+        set(\.microphones, devices)
+        set(\.microphoneUID, choice.device?.uid)
+        if choice.storedDeviceMissing {
+            let name = defaults.string(forKey: Keys.inputDeviceName) ?? "Gewähltes Mikrofon"
+            set(\.microphoneNote, "\(name) nicht verbunden – Systemstandard")
+        } else {
+            set(\.microphoneNote, nil)
+        }
+
+        set(\.pushToTalk, !PanelMic.initialLocked(pushToTalk: defaults.object(forKey: PanelMic.defaultsKey)))
+        set(\.transparency, panelTransparency)
+        set(\.iconShown, iconShown)
+        set(\.permissions, permissionRows.map { row in
+            PermissionRow(
+                kind: row.kind, title: row.name,
+                detail: row.kind == .speech ? "Nur für Apples Erkennung nötig" : nil,
+                allowed: row.access == .allowed,
+                actionTitle: { switch row.access { case .allowed: nil; case .notAsked: "Erlauben"; case .denied: "Öffnen…" } }())
+        })
+        set(\.debugSpeech, defaults.bool(forKey: Keys.debugSpeech))
     }
 
     // MARK: Settings window
@@ -509,10 +617,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         PanelAppearance.transparency(stored: defaults.object(forKey: PanelAppearance.defaultsKey))
     }
 
-    @objc private func openSettings(_ sender: NSMenuItem) { showSettings() }
-
-    private func showSettings() {
+    private func showSettings(page: SettingsPage? = nil) {
         settingsOpen = true
+        if let page { model.page = page }
         if settings == nil {
             settings = SettingsWindowController(hooks: settingsHooks())
         }
@@ -525,7 +632,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         .init(
             orcaNotice: { [weak self] in self?.orcaStatus?.notice },
             recheckOrca: { [weak self] in self?.refreshOrcaStatus() },
-            changeHotkey: { [weak self] in self?.changeHotkey(NSMenuItem()) },
+            changeHotkey: { [weak self] in self?.changeHotkey() },
             hotkeyText: { [weak self] in
                 guard let self else { return "" }
                 let shown = KeyboardLayout.display(self.hotkey)
@@ -554,13 +661,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             permissionClicked: { [weak self] index in
                 guard let self, self.permissionRows.indices.contains(index) else { return }
-                let row = self.permissionRows[index]
-                switch row.access {
-                case .allowed: break
-                case .notAsked:
-                    if index == 0 { AppleEngine.requestMicrophoneAccess() } else { AppleEngine.requestSpeechAccess() }
-                case .denied: self.openPrivacyPane(row.pane)
-                }
+                self.permissionClicked(self.permissionRows[index].kind)
             },
             panelTransparency: { [weak self] in self?.panelTransparency ?? 0 },
             setPanelTransparency: { [weak self] value in
@@ -581,9 +682,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             })
     }
 
-    private var permissionRows: [(name: String, access: Recorder.Access, pane: String)] {
-        [("Mikrofon", Recorder.microphoneAccess, "Privacy_Microphone"),
-         ("Spracherkennung", Recorder.speechAccess, "Privacy_SpeechRecognition")]
+    private var permissionRows: [(kind: PermissionRow.Kind, name: String, access: Recorder.Access, pane: String)] {
+        [(.microphone, "Mikrofon", Recorder.microphoneAccess, "Privacy_Microphone"),
+         (.speech, "Spracherkennung", Recorder.speechAccess, "Privacy_SpeechRecognition")]
+    }
+
+    /// The button of a permission row: ask, or open the privacy pane when it was denied.
+    private func permissionClicked(_ kind: PermissionRow.Kind) {
+        guard let row = permissionRows.first(where: { $0.kind == kind }) else { return }
+        switch row.access {
+        case .allowed: break
+        case .notAsked:
+            if kind == .microphone { AppleEngine.requestMicrophoneAccess() } else { AppleEngine.requestSpeechAccess() }
+        case .denied: openPrivacyPane(row.pane)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            MainActor.assumeIsolated { self?.refreshModel() }
+        }
     }
 
     private func openPrivacyPane(_ pane: String) {
@@ -603,12 +718,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return .init(destination: stored, notice: orcaReachable == false ? .orcaUnreachable : nil)
     }
 
-    private func rebuildSendToMenu() {
-        sendToItem.title = "Send to: \(currentResolution().destination.label)"
-        fillSendToMenu(sendToMenu)
-    }
-
-    /// The destination list, for the menu bar and for the panel's chip.
+    /// The destination list for the panel's chip (and the old settings window).
     private func fillSendToMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         let resolution = currentResolution()
@@ -644,9 +754,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        let other = NSMenuItem(title: "Other chats…", action: #selector(pickOtherChat(_:)), keyEquivalent: "")
+        let other = NSMenuItem(title: "Weitere…", action: #selector(showMoreChats(_:)), keyEquivalent: "")
         other.target = self
-        other.isEnabled = !(directory?.chats.isEmpty ?? true)
         menu.addItem(other)
     }
 
@@ -666,9 +775,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func store(_ destination: Destination) {
         defaults.set(destination.address, forKey: Keys.destination)
         defaults.set(destination.label, forKey: Keys.destinationLabel)
-        rebuildSendToMenu()
         normalMode?.destinationChanged()
         settings?.refresh()
+        refreshModel()
     }
 
     /// After a window of ours had to take focus: give it back, unless the
@@ -677,31 +786,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if normalMode == nil, !settingsOpen, hotkeyWindow == nil { NSApp.hide(nil) }
     }
 
-    /// A small picker with every titled chat Orca knows, newest first.
-    @objc private func pickOtherChat(_ sender: NSMenuItem) {
-        guard let chats = directory?.chats, !chats.isEmpty else { return }
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 420, height: 26), pullsDown: false)
-        for chat in chats {
-            popup.addItem(withTitle: chat.label + (chat.detail.map { "  —  \($0)" } ?? ""))
-            popup.lastItem?.representedObject = DestinationBox(chat)
-        }
-        if let index = chats.firstIndex(where: { $0.address == storedDestination?.address }) {
-            popup.selectItem(at: index)
-        }
-
-        let alert = NSAlert()
-        alert.messageText = "Send voice drops to"
-        alert.informativeText = "All chats with a title in Orca."
-        alert.accessoryView = popup
-        alert.addButton(withTitle: "Choose")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn, let box = popup.selectedItem?.representedObject as? DestinationBox {
-            store(box.destination)
-        }
-        self.handFocusBack()
-    }
+    /// "Weitere…" in the destination menu: the Settings page "Senden an" lists every chat.
+    @objc private func showMoreChats(_ sender: NSMenuItem) { showSettings(page: .destinations) }
 
     // MARK: Speech engine
 
@@ -802,6 +888,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func localEngineFailed(_ key: String) {
         failedModels.insert(key)
         settings?.refresh()
+        refreshModel()
         // Shown now if idle, else right after the current drop or panel ends.
         pendingEnginePill = "Modell nicht geladen – Apple"
         if case .idle = machine.state {
@@ -853,7 +940,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func chooseEngine(_ sender: NSMenuItem) {
-        let choice = EngineChoice(stored: sender.representedObject as? String)
+        applyEngine(EngineChoice(stored: sender.representedObject as? String))
+    }
+
+    private func applyEngine(_ choice: EngineChoice) {
         defaults.set(choice.stored, forKey: Keys.speechEngine)
         // Choosing a model again gives a model that failed to load another try,
         // with a fresh engine (a fresh once-only failure report).
@@ -865,6 +955,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if case .apple = currentEngine().resolution.engine { AppleEngine.requestSpeechAccess() }
         preloadLocalEngine()
         settings?.refresh()
+        refreshModel()
     }
 
     // MARK: Microphone
@@ -899,14 +990,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func chooseDevice(_ sender: NSMenuItem) {
         if let pair = sender.representedObject as? [String], pair.count == 2 {
-            defaults.set(pair[0], forKey: Keys.inputDeviceUID)
-            defaults.set(pair[1], forKey: Keys.inputDeviceName)
-            recorder.inputDeviceUID = pair[0]
+            applyMicrophone(uid: pair[0], name: pair[1])
+        } else {
+            applyMicrophone(uid: nil)
+        }
+    }
+
+    /// nil = system default. The name is looked up when only the UID is given.
+    private func applyMicrophone(uid: String?, name: String? = nil) {
+        if let uid {
+            let deviceName = name ?? AudioDevices.inputs().first(where: { $0.uid == uid })?.name ?? uid
+            defaults.set(uid, forKey: Keys.inputDeviceUID)
+            defaults.set(deviceName, forKey: Keys.inputDeviceName)
+            recorder.inputDeviceUID = uid
         } else {
             defaults.removeObject(forKey: Keys.inputDeviceUID)
             defaults.removeObject(forKey: Keys.inputDeviceName)
             recorder.inputDeviceUID = nil
         }
+        refreshModel()
     }
 
     // MARK: Language
@@ -928,9 +1030,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func chooseLanguage(_ sender: NSMenuItem) {
-        let language = SpeechLanguage.from(stored: sender.representedObject as? String)
+        applyLanguage(SpeechLanguage.from(stored: sender.representedObject as? String))
+    }
+
+    private func applyLanguage(_ language: SpeechLanguage) {
         defaults.set(language.rawValue, forKey: Keys.language)
         recorder.language = language
+        refreshModel()
     }
 
     // MARK: Helpers

@@ -31,6 +31,9 @@ final class LocalModelEngine: SpeechEngine, @unchecked Sendable {
         holder = ModelHolder(modelURL: model.fileURL, vadURL: vadModel, unloadAfter: unloadAfter)
     }
 
+    /// True while the models are in memory (loaded, not yet freed after the idle time).
+    var isLoaded: Bool { holder.isLoaded }
+
     /// A cold first drop can spend seconds on the Metal setup and the model load.
     var finalResultTimeout: TimeInterval { 12 }
 
@@ -94,7 +97,13 @@ private final class ModelHolder: @unchecked Sendable {
     }
 
     private var loaded: Loaded?
+    private let loadedFlag = NSLock()
+    private var loadedValue = false
     private var isShutDown = false
+
+    /// Whether the models are in memory right now. Readable from any thread.
+    var isLoaded: Bool { loadedFlag.withLock { loadedValue } }
+    private func setLoadedFlag(_ value: Bool) { loadedFlag.withLock { loadedValue = value } }
     private var activeRequests = 0
     private var unloadItem: DispatchWorkItem?
 
@@ -114,6 +123,7 @@ private final class ModelHolder: @unchecked Sendable {
         let languages = Set(try asr.capabilities.languages)
         let value = Loaded(asr: asr, session: session, vad: vad, languages: languages)
         loaded = value
+        setLoadedFlag(true)
         return value
     }
 
@@ -137,6 +147,7 @@ private final class ModelHolder: @unchecked Sendable {
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.activeRequests == 0 else { return }
             self.loaded = nil
+            self.setLoadedFlag(false)
         }
         unloadItem = item
         queue.asyncAfter(deadline: .now() + unloadAfter, execute: item)
@@ -161,6 +172,7 @@ private final class ModelHolder: @unchecked Sendable {
             unloadItem?.cancel()
             unloadItem = nil
             loaded = nil
+            setLoadedFlag(false)
         }
     }
 }
