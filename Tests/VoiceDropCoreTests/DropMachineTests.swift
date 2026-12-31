@@ -5,29 +5,30 @@ import Testing
     @Test func startsHidden() {
         let m = DropMachine()
         #expect(m.state == .idle)
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
     }
 
     @Test func happyPath() {
         var m = DropMachine()
         #expect(m.handle(.pressed(at: 10)) == [.confirmHold(after: 0.3, since: 10), .startRecording])
-        #expect(m.hud == nil)  // not yet: it may still turn out to be a tap
+        #expect(m.hudKind == nil)  // not yet: it may still turn out to be a tap
         m.handle(.holdElapsed(since: 10))
-        #expect(m.hud?.text.hasPrefix("● Hört zu…") == true)
-        #expect(m.hud?.showsLevel == true)
+        #expect(m.hudKind == .listening)
+        #expect(PillPresentation(kind: m.hudKind, escAvailable: true)?.showsWaveform == true)
 
         #expect(m.handle(.released(at: 12)) == [.finishRecording])
         #expect(m.state == .transcribing(holdSeconds: 2))
-        #expect(m.hud?.showsLevel == false)
+        #expect(m.hudKind == .transcribing)
+        #expect(PillPresentation(kind: m.hudKind, escAvailable: true)?.showsWaveform == false)
 
         #expect(m.handle(.transcript(" Termin verschieben ")) == [.send(.init("Termin verschieben"))])
         #expect(m.state == .sending)
 
         #expect(m.handle(.sendSucceeded(label: "Chief of Staff")) == [.dismissAfter(seconds: 1.5, token: 1)])
-        #expect(m.hud?.text == "✓ An Chief of Staff")
+        #expect(m.hudKind == .sent("Chief of Staff"))
 
         #expect(m.handle(.feedbackExpired(token: 1)) == [])
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
     }
 
     @Test func tapOpensNormalMode() {
@@ -35,7 +36,7 @@ import Testing
         m.handle(.pressed(at: 5))
         #expect(m.handle(.released(at: 5.2)) == [.cancelRecording, .openNormalMode])
         #expect(m.state == .normalMode)
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
         // A late Quick Mode transcript does nothing.
         #expect(m.handle(.transcript("spät")) == [])
     }
@@ -60,7 +61,7 @@ import Testing
         m.handle(.pressed(at: 0))
         m.handle(.released(at: 0.1))
         #expect(m.handle(.normalModeClosed(sentTo: "Release Helper")) == [.dismissAfter(seconds: 1.5, token: 1)])
-        #expect(m.hud?.text == "✓ An Release Helper")
+        #expect(m.hudKind == .sent("Release Helper"))
     }
 
     @Test func discardingThePanelGoesBackToIdle() {
@@ -94,7 +95,7 @@ import Testing
         m.handle(.pressed(at: 0))
         m.handle(.released(at: 1))
         #expect(m.handle(.transcript("  ")) == [.dismissAfter(seconds: 1.5, token: 1)])
-        #expect(m.hud?.text == "Nichts verstanden")
+        #expect(m.hudKind == .nothingUnderstood)
     }
 
     @Test func noTranscriptAtAllShowsNothingUnderstood() {
@@ -110,8 +111,7 @@ import Testing
         m.handle(.pressed(at: 0))
         let effects = m.handle(.failed("Lokale Erkennung nicht verfügbar"))
         #expect(effects == [.cancelRecording, .dismissAfter(seconds: 2.5, token: 1)])
-        #expect(m.hud?.text == "✗ Lokale Erkennung nicht verfügbar")
-        #expect(m.hud?.style == .error)
+        #expect(m.hudKind == .error("Lokale Erkennung nicht verfügbar"))
         // The release that follows is ignored.
         #expect(m.handle(.released(at: 1)) == [])
     }
@@ -122,7 +122,7 @@ import Testing
         m.handle(.released(at: 1))
         m.handle(.transcript("x"))
         m.handle(.sendFailed("Inbox nicht gefunden"))
-        #expect(m.hud?.text == "✗ Inbox nicht gefunden")
+        #expect(m.hudKind == .error("Inbox nicht gefunden"))
     }
 
     @Test func pressWhileBusyIsIgnored() {
@@ -170,23 +170,23 @@ import Testing
     @Test func aTapNeverShowsTheListeningPill() {
         var m = DropMachine()
         m.handle(.pressed(at: 5))
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
         m.handle(.released(at: 5.12))
         #expect(m.state == .normalMode)
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
         // The timer was started for the press; it fires after the tap and must do nothing.
         #expect(m.handle(.holdElapsed(since: 5)) == [])
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
     }
 
     @Test func aHoldShowsThePillOnceTheThresholdPassed() {
         var m = DropMachine()
         m.handle(.pressed(at: 7))
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
         #expect(m.handle(.holdElapsed(since: 7)) == [])
-        #expect(m.hud?.style == .listening)
+        #expect(m.hudKind == .listening)
         #expect(m.handle(.released(at: 9)) == [.finishRecording])
-        #expect(m.hud?.text.hasPrefix("… Verarbeite") == true)
+        #expect(m.hudKind == .transcribing)
     }
 
     @Test func aTimerFromAnEarlierPressIsIgnored() {
@@ -196,16 +196,16 @@ import Testing
         m.handle(.normalModeClosed(sentTo: nil))  // and closes
         m.handle(.pressed(at: 3))
         m.handle(.holdElapsed(since: 1))          // the first press's timer
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
         m.handle(.holdElapsed(since: 3))
-        #expect(m.hud?.style == .listening)
+        #expect(m.hudKind == .listening)
     }
 
     @Test func aFailureWhileListeningStillShowsTheError() {
         var m = DropMachine()
         m.handle(.pressed(at: 2))
         m.handle(.failed("Mikrofon erst erlauben"))
-        #expect(m.hud?.text == "✗ Mikrofon erst erlauben")
+        #expect(m.hudKind == .error("Mikrofon erst erlauben"))
     }
 
     @Test func theNextPressStartsHidden() {
@@ -217,7 +217,7 @@ import Testing
         m.handle(.sendSucceeded(label: "X"))
         m.handle(.feedbackExpired(token: 1))
         m.handle(.pressed(at: 10))
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
     }
 
     // MARK: Cancelling a Quick Mode drop
@@ -228,7 +228,7 @@ import Testing
         m.handle(.holdElapsed(since: 1))
         #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
         #expect(m.state == .done(.cancelled))
-        #expect(m.hud?.text == "Abgebrochen")
+        #expect(m.hudKind == .cancelled)
         // Letting go of the hotkey afterwards does not send anything.
         #expect(m.handle(.released(at: 3)) == [])
         #expect(m.handle(.transcript("zu spät")) == [])
@@ -253,7 +253,7 @@ import Testing
         #expect(m.handle(.cancelRequested) == [.cancelRecording, .dismissAfter(seconds: 1.0, token: 1)])
         // The tap's timer must not revive anything.
         #expect(m.handle(.holdElapsed(since: 1)) == [])
-        #expect(m.hud?.text == "Abgebrochen")
+        #expect(m.hudKind == .cancelled)
     }
 
     @Test func cancelDoesNothingWhenThereIsNothingToCancel() {
@@ -284,15 +284,16 @@ import Testing
         m.handle(.released(at: 2))
         #expect(m.handle(.pressed(at: 4)) == [.confirmHold(after: 0.3, since: 4), .startRecording])
         #expect(m.state == .listening(since: 4))
-        #expect(m.hud == nil)
+        #expect(m.hudKind == nil)
     }
 
     @Test func thePillSaysHowToCancel() {
         var m = DropMachine()
         m.handle(.pressed(at: 1))
         m.handle(.holdElapsed(since: 1))
-        #expect(m.hud?.text.contains("Esc") == true)
+        #expect(PillPresentation(kind: m.hudKind, escAvailable: true)?.escHint == true)
         m.handle(.released(at: 3))
-        #expect(m.hud?.text.contains("Esc") == true)
+        #expect(m.hudKind == .transcribing)
+        #expect(PillPresentation(kind: m.hudKind, escAvailable: true)?.escHint == true)
     }
 }

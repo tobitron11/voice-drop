@@ -13,6 +13,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let escapeKeys = [HotkeyCenter(), HotkeyCenter()]
     private let recorder = Recorder()
     private let hud = HUDPanel()
+    /// True while plain Esc is registered for the running drop (the pill shows its hint then).
+    private var escapeRegistered = false
     private lazy var statusItemController = StatusItemController { _ in }
     private let defaults = UserDefaults.standard
 
@@ -135,7 +137,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func dispatch(_ event: DropMachine.Event) {
         let effects = machine.handle(event)
-        hud.render(machine.hud)
+        updateEscapeKeys()
+        hud.render(PillPresentation(kind: machine.hudKind, escAvailable: escapeRegistered))
         for effect in effects { run(effect) }
         updateEscapeKeys()
         if launchNoticePending { showLaunchNoticeIfDue() }
@@ -156,10 +159,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard wanted else {
             escapeKeys.forEach { $0.suspend() }
+            escapeRegistered = false
             return
         }
         let escape = UInt32(kVK_Escape)
-        escapeKeys[0].register(Hotkey(keyCode: escape, modifiers: 0, keyName: "escape"))
+        escapeRegistered = escapeKeys[0].register(Hotkey(keyCode: escape, modifiers: 0, keyName: "escape"))
         // With the hotkey's modifiers, unless the hotkey itself is that combination
         // (Carbon allows one owner per combination).
         let withModifiers = Hotkey(keyCode: escape, modifiers: hotkey.modifiers, keyName: "escape")
