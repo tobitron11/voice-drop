@@ -142,8 +142,8 @@ Don't start it with `swift run`. Microphone and speech access need the app bundl
 For other Macs (Apple silicon, macOS 14+, Command Line Tools installed: `xcode-select --install`):
 
 ```sh
-brew tap tobias-plewka_sfemu/tap
-brew trust tobias-plewka_sfemu/tap   # Homebrew 7 loads formulae only from taps you trust
+brew tap tobitron11/tap
+brew trust tobitron11/tap   # Homebrew 7 loads formulae only from taps you trust
 brew install voice-drop               # builds from source, about a minute
 voice-drop signing-cert               # once: keeps macOS permissions across upgrades
 voice-drop install                    # copies the app to /Applications and starts it
