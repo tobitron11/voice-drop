@@ -14,6 +14,10 @@ Voice Drop is an extension for Orca users that adds voice input to the whole Mac
 
 Voice Drop sits in the menu bar and needs Orca to send; it has no chat of its own.
 
+<p align="center">
+  <img src="docs/images/popover.png" width="326" alt="The Voice Drop menu in the menu bar: status, hotkey, receiver, speech model and microphone">
+</p>
+
 ## Two ways to talk
 
 One hotkey (default **Control+Option+Space**) does both.
@@ -21,6 +25,10 @@ One hotkey (default **Control+Option+Space**) does both.
 **Hold it** for Quick Mode. A small pill appears under the menu bar with a live waveform. Speak, let go, and the text is sent automatically to your selected agent or bot. A short tone marks start and end, Esc cancels, and if sending fails the text goes to the clipboard so nothing is lost (unless you copied something else in the meantime). Your current app keeps the focus the whole time.
 
 **Tap it** for the panel. A slim dark-glass panel opens where you can dictate and type at the same time, fix a word before sending, and attach screenshots, images or PDFs. Enter sends. Esc throws the draft away, and asks first when it is longer than 200 characters. When the panel closes, the focus goes back to the app you came from.
+
+<p align="center">
+  <img src="docs/images/panel.png" width="560" alt="The Voice Drop panel with the receiver chip, the text field, the microphone and the screenshot button">
+</p>
 
 ## What's in it
 
@@ -30,6 +38,11 @@ One hotkey (default **Control+Option+Space**) does both.
 - **Screenshots in one click.** The camera button in the panel lets you drag over a screen area and attaches the image. macOS asks for Screen Recording the first time.
 - **Settings window** for the hotkey, microphone, speech engine, tones, panel transparency and open at login.
 - **German and English** interface, following your system or chosen by hand.
+
+<p align="center">
+  <img src="docs/images/recognition.png" width="49%" alt="Settings, Recognition: Apple or one of the speech models installed for Orca">
+  <img src="docs/images/about.png" width="49%" alt="Settings, About: privacy, licenses, logs and links">
+</p>
 
 ## Privacy
 
