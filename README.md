@@ -137,6 +137,22 @@ Layout:
 
 Don't start it with `swift run`. Microphone and speech access need the app bundle and its Info.plist.
 
+## Install with Homebrew
+
+For other Macs (Apple silicon, macOS 14+, Command Line Tools installed: `xcode-select --install`):
+
+```sh
+brew tap tobias-plewka_sfemu/tap
+brew trust tobias-plewka_sfemu/tap   # Homebrew 7 loads formulae only from taps you trust
+brew install voice-drop               # builds from source, about a minute
+voice-drop signing-cert               # once: keeps macOS permissions across upgrades
+voice-drop install                    # copies the app to /Applications and starts it
+```
+
+Update: `brew upgrade voice-drop && voice-drop install`. Remove: `voice-drop uninstall && brew uninstall voice-drop`.
+
+Homebrew builds from source, so nothing is downloaded as an app and Gatekeeper does not block it. The formula keeps the finished app as a zip in the keg (Homebrew rewrites every Mach-O file in a keg after the build, which would break the signature); `voice-drop install` unpacks it, signs it with the local identity when there is one, and opens it. Voice Drop still needs Orca installed and running.
+
 ## Install and start at login
 
 ```sh
