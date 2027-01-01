@@ -8,7 +8,7 @@ final class HoverState: ObservableObject {
 
 /// A faint white wash while the pointer is over the control. The one place
 /// that implements hover; every button, row and menu label uses it.
-private struct HoverHighlight: ViewModifier {
+private struct HoverWash: ViewModifier {
     let radius: CGFloat
     let strength: Double
     @StateObject private var hover = HoverState()
@@ -26,7 +26,7 @@ private struct HoverHighlight: ViewModifier {
 extension View {
     /// Hover highlight for controls that are not a `Button` (menu labels).
     func hoverHighlight(radius: CGFloat = 8, strength: Double = 0.07) -> some View {
-        modifier(HoverHighlight(radius: radius, strength: strength))
+        modifier(HoverWash(radius: radius, strength: strength))
     }
 }
 
