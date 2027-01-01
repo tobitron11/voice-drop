@@ -31,7 +31,9 @@ Top to bottom:
 1. A destination chip (green dot + `Chief of Staff`) and a small round ✕ at the right that closes the panel like Esc. A click on the chip opens the same destination list as the popover; a choice there is the same setting.
 2. Attachment thumbnails, each with an ✕ to remove it (only when there are any). A click on a thumbnail opens a larger view (images and PDF); close it with its ✕, Esc or a click on the image.
 3. A text field that starts at one line and grows to about six.
-4. A round mic button (coral and pulsing while it records), the waveform across the panel, a lock toggle, `+` for a file, and the round send button.
+4. A round mic button (coral and pulsing while it records), the waveform across the panel, a lock toggle, `+` for a file, a camera button for a screenshot, and the round send button. Every button has a tooltip and a soft highlight under the pointer.
+
+The camera button hides the panel and starts the system's rectangle selection (`screencapture -i`, no sound). The selected area becomes an image attachment like a pasted one; Esc cancels and the panel just comes back, in the same place, with the text field focused. The mic keeps running while you select. The first time, macOS asks for Screen Recording; without it the panel says so under the text field.
 
 Speaking:
 
@@ -86,9 +88,9 @@ Sending is `orca agent send --id=orca_session_id:<chat> --text=<text> --json`, t
 
 **Einstellungen…** (in the popover, ⌘,) opens a window with a sidebar. Every control writes the same `defaults` keys as before:
 
-- **Allgemein**: the hotkey (**Ändern…**), the menu bar icon (`showMenuBarIcon`), and the two permissions with a button when one is missing. Speech recognition is only needed for Apple's recognizer.
+- **Allgemein**: the hotkey (**Ändern…**), the menu bar icon (`showMenuBarIcon`), **Beim Anmelden starten** (open at login, through macOS's login item; if macOS wants your approval, a note with a button opens System Settings > Login Items), and the permissions with a button when one is missing. Speech recognition is only listed while Apple's recognizer is in use.
 - **Aufnahme**: the microphone (`inputDeviceUID`), what the panel does on open (**Sofort aufnehmen** / **Halten zum Sprechen**, `micPushToTalk`, the same as the lock in the panel; a change applies to the next panel), and a note that Esc cancels in Quick Mode.
-- **Erkennung**: the speech engine with a status per engine (Live, Bereit, Geladen, Nicht geladen) and the language (`speechEngine`, `language`).
+- **Erkennung**: the speech engine with a status per engine (Live, Bereit, Geladen, Nicht geladen) and the language (`speechEngine`, `language`). The language card only shows while Apple's recognizer is in use; local models detect the language themselves and never get a hint.
 - **Senden an**: Orca's status with **Neu prüfen**, a search field (title, workspace and repo; case and accents don't matter), and every destination grouped as Bots, Project Leads and Weitere Chats (`destination`, `destinationLabel`).
 - **Darstellung**: how see-through the panel is (0–70 %, `panelTransparency`) with a live preview.
 - **Über**: version, privacy, the bundled licenses, the error log, and **Sprachprotokoll (Fehlersuche)** (`debugSpeech`): writes what the recognizer reports and what Voice Drop made of it to `~/Library/Logs/VoiceDrop-speech.log` (mode 600). It contains what you said; it stays on this Mac.
@@ -141,7 +143,7 @@ open ~/Applications/Voice\ Drop.app
 
 If Voice Drop is already running, quit it (popover → **Beenden**) before you open the new build.
 
-To start it at login: System Settings > General > Login Items > Open at Login > `+` > Voice Drop. `make install` prints the same steps and a one-line `osascript` alternative.
+To start it at login, turn on **Einstellungen… → Allgemein → Beim Anmelden starten**. If you'd rather do it by hand: System Settings > General > Login Items > Open at Login > `+` > Voice Drop. `make install` prints the same steps and a one-line `osascript` alternative.
 
 ## First run
 

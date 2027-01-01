@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import Carbon.HIToolbox
 import Combine
 import VoiceDropCore
@@ -45,6 +46,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.handFocusBack()
         }
         // Recording a hotkey only while the window has the keyboard.
+        // Back from System Settings: login item approval or permissions may have changed.
+        host.onBecomeKey = { [weak self] in self?.refreshModel() }
         host.onResignKey = { [weak self] in
             guard let self, self.hotkeyMonitor != nil else { return }
             self.stopHotkeyRecording()
@@ -87,6 +90,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ScreenshotCapture.removeLeftovers()
         Localization.apply(AppLanguage.from(stored: defaults.string(forKey: Keys.appLanguage)))
         loadHotkey()
         queryObserver = model.$destinationQuery.dropFirst().sink { [weak self] query in
@@ -621,6 +625,15 @@ final class AppController: NSObject, NSApplicationDelegate {
                     NSWorkspace.shared.open(FileLog.url.deletingLastPathComponent())
                 }
             },
+            setOpenAtLogin: { [weak self] on in
+                do {
+                    if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                } catch {
+                    FileLog.error(on ? "Open at login: register failed" : "Open at login: unregister failed")
+                }
+                self?.refreshModel()
+            },
+            openLoginItemsSettings: { SMAppService.openSystemSettingsLoginItems() },
             quit: { NSApp.terminate(nil) })
     }
 
@@ -712,7 +725,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         set(\.pushToTalk, !PanelMic.initialLocked(pushToTalk: defaults.object(forKey: PanelMic.defaultsKey)))
         set(\.transparency, panelTransparency)
         set(\.iconShown, iconShown)
-        set(\.permissions, permissionRows.map { row in
+        let loginStatus = SMAppService.mainApp.status
+        set(\.openAtLogin, loginStatus == .enabled || loginStatus == .requiresApproval)
+        set(\.loginItemNeedsApproval, loginStatus == .requiresApproval)
+        // Speech recognition permission only matters while Apple's recognizer is in use.
+        let shownPermissions = model.appleInUse ? permissionRows : permissionRows.filter { $0.kind != .speech }
+        set(\.permissions, shownPermissions.map { row in
             PermissionRow(
                 kind: row.kind, title: row.name,
                 detail: row.kind == .speech ? L10n.t("Nur für Apples Erkennung nötig") : nil,

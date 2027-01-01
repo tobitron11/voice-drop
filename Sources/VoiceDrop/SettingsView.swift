@@ -73,12 +73,12 @@ struct SettingsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(VDStyle.swiftUILine, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 9))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HoverButtonStyle(radius: 9))
             .keyboardShortcut("q", modifiers: .command)
             .help(L10n.t("Voice Drop beenden (⌘Q)"))
         }
         .padding(.horizontal, 10)
-        .padding(.bottom, 12)
+        .padding(.bottom, 18)
     }
 
     private func sidebarRow(_ item: SettingsPage) -> some View {
@@ -102,7 +102,8 @@ struct SettingsView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.white.opacity(0.12) : Color.clear))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 8))
+        .help(L10n.t("Seite „%@“ öffnen", item.title))
     }
 
     // MARK: Pages

@@ -192,6 +192,7 @@ final class ChipView: NSView {
     var onClick: ((NSView) -> Void)?
     private let label = NSTextField(labelWithString: "")
     private let dot = NSView()
+    private(set) var hover: HoverHighlight?
 
     var title: String {
         get { label.stringValue }
@@ -229,6 +230,9 @@ final class ChipView: NSView {
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
         ])
         toolTip = L10n.t("Ziel wählen (ziehen verschiebt das Fenster)")
+        hover = HoverHighlight(view: self) { [weak self] hovered in
+            self?.layer?.backgroundColor = (hovered ? VDStyle.control : VDStyle.card).cgColor
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -255,6 +259,43 @@ final class ChipView: NSView {
     }
 }
 
+/// Hover for any view, in one place: a tracking area that reports entering and
+/// leaving. The view keeps the helper alive; the helper only points back weakly.
+@MainActor
+final class HoverHighlight: NSResponder {
+    private weak var view: NSView?
+    private let onChange: (Bool) -> Void
+    private(set) var isHovered = false
+
+    init(view: NSView, onChange: @escaping (Bool) -> Void) {
+        self.view = view
+        self.onChange = onChange
+        super.init()
+        view.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func mouseEntered(with event: NSEvent) { set(true) }
+    override func mouseExited(with event: NSEvent) { set(false) }
+
+    func set(_ hovered: Bool) {
+        guard hovered != isHovered else { return }
+        isHovered = hovered
+        onChange(hovered)
+    }
+
+    /// A stale highlight (the window was hidden or the pointer left while no
+    /// event arrived) is cleared, in this view and below it.
+    static func reset(in view: NSView) {
+        if let button = view as? RoundButton { button.hover?.set(false) }
+        if let chip = view as? ChipView { chip.hover?.set(false) }
+        if let thumb = view as? ThumbnailView { thumb.hover?.set(false) }
+        view.subviews.forEach { reset(in: $0) }
+    }
+}
+
 /// A borderless button with its own round (or rounded) background: a flat
 /// fill or a gradient, with the symbol drawn on top by the cell.
 class RoundButton: NSButton {
@@ -263,10 +304,15 @@ class RoundButton: NSButton {
     var cornerRadius: CGFloat?
     var fill: NSColor? { didSet { needsDisplay = true } }
     var gradient: [NSColor]? { didSet { needsDisplay = true } }
+    /// The white veil drawn over the button while the pointer is on it: a soft
+    /// highlight for plain buttons, a stronger one to brighten colored ones.
+    var hoverAlpha: CGFloat = 0.08
+    private(set) var hover: HoverHighlight?
 
     init(diameter: CGFloat) {
         self.diameter = diameter
         super.init(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
+        hover = HoverHighlight(view: self) { [weak self] _ in self?.needsDisplay = true }
         bezelStyle = .regularSquare
         isBordered = false
         imagePosition = .imageOnly
@@ -287,6 +333,10 @@ class RoundButton: NSButton {
             g.draw(in: path, angle: -45)
         } else if let fill {
             fill.setFill()
+            path.fill()
+        }
+        if hover?.isHovered == true, isEnabled {
+            NSColor.white.withAlphaComponent(hoverAlpha).setFill()
             path.fill()
         }
         super.draw(dirtyRect)
@@ -310,6 +360,7 @@ final class HoldButton: RoundButton {
         ring.opacity = 0
         layer?.addSublayer(ring)
         fill = VDStyle.control
+        hoverAlpha = 0.14
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -381,6 +432,8 @@ final class ThumbnailView: NSView {
     var onRemove: (() -> Void)?
     /// A click on the picture: show it larger.
     var onOpen: (() -> Void)?
+    private(set) var hover: HoverHighlight?
+    private weak var picture: NSImageView?
 
     // The panel is movable by its background; a click here is a click, not a drag.
     override var mouseDownCanMoveWindow: Bool { false }
@@ -405,6 +458,7 @@ final class ThumbnailView: NSView {
         imageView.layer?.borderColor = VDStyle.line.cgColor
         imageView.toolTip = title
         addSubview(imageView)
+        picture = imageView
 
         let remove = RoundButton(diameter: 16)
         remove.frame = NSRect(x: 36, y: 36, width: 16, height: 16)
@@ -413,7 +467,11 @@ final class ThumbnailView: NSView {
         remove.contentTintColor = NSColor(white: 0.87, alpha: 1)
         remove.target = self
         remove.action = #selector(removeTapped)
+        remove.toolTip = L10n.t("Entfernen")
         addSubview(remove)
+        hover = HoverHighlight(view: self) { [weak self] hovered in
+            self?.picture?.layer?.borderColor = (hovered ? NSColor.white.withAlphaComponent(0.4) : VDStyle.line).cgColor
+        }
 
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([

@@ -118,6 +118,7 @@ private struct Radio: View {
 
 private struct QuietButton: View {
     let title: String
+    let help: String
     let action: () -> Void
 
     var body: some View {
@@ -129,14 +130,15 @@ private struct QuietButton: View {
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 8).fill(VDStyle.swiftUIControl))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle())
+        .help(help)
         .fixedSize()
     }
 }
 
 /// Two or more choices side by side, as in the mockup.
 private struct Segmented<Value: Hashable>: View {
-    let options: [(value: Value, title: String)]
+    let options: [(value: Value, title: String, help: String)]
     let selection: Value
     let choose: (Value) -> Void
 
@@ -154,7 +156,8 @@ private struct Segmented<Value: Hashable>: View {
                         .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.white.opacity(0.16) : Color.clear))
                         .contentShape(RoundedRectangle(cornerRadius: 7))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HoverButtonStyle(radius: 7))
+                .help(option.help)
             }
         }
         .padding(2)
@@ -187,14 +190,14 @@ struct GeneralPage: View {
                     if model.hotkeyRecording {
                         HStack(spacing: 8) {
                             HotkeyRecordingField(caps: model.hotkeyPreviewCaps)
-                            QuietButton(title: L10n.t("Abbrechen"), action: model.actions.cancelHotkeyRecording)
+                            QuietButton(title: L10n.t("Abbrechen"), help: L10n.t("Aufnahme des Tastenkürzels abbrechen"), action: model.actions.cancelHotkeyRecording)
                         }
                     } else {
                         HStack(spacing: 5) {
                             ForEach(Array(model.hotkeyCaps.enumerated()), id: \.offset) { index, cap in
                                 HotkeyCapView(text: cap, wide: index == model.hotkeyCaps.count - 1 && cap.count > 1)
                             }
-                            QuietButton(title: L10n.t("Ändern…"), action: model.actions.startHotkeyRecording).padding(.leading, 6)
+                            QuietButton(title: L10n.t("Ändern…"), help: L10n.t("Neues Tastenkürzel aufnehmen"), action: model.actions.startHotkeyRecording).padding(.leading, 6)
                         }
                     }
                 }
@@ -202,7 +205,8 @@ struct GeneralPage: View {
             Card(title: L10n.t("Sprache der App")) {
                 Line(title: L10n.t("Sprache von Voice Drop"), detail: L10n.t("System folgt der Sprache des Macs"), divider: false) {
                     Segmented(
-                        options: AppLanguage.allCases.map { ($0, $0 == .system ? "System" : $0 == .german ? "Deutsch" : "English") },
+                        options: AppLanguage.allCases.map { ($0, $0 == .system ? "System" : $0 == .german ? "Deutsch" : "English",
+                        $0 == .system ? L10n.t("Der Sprache des Macs folgen") : $0 == .german ? L10n.t("Voice Drop auf Deutsch") : L10n.t("Voice Drop auf Englisch")) },
                         selection: model.appLanguage, choose: model.actions.setAppLanguage)
                 }
             }
@@ -213,7 +217,9 @@ struct GeneralPage: View {
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .tint(VDStyle.swiftUIAccent)
+                        .help(L10n.t("Symbol in der Menüleiste ein- oder ausblenden"))
                 }
+                loginItemLines
             }
             Card(title: L10n.t("Berechtigungen")) {
                 ForEach(Array(model.permissions.enumerated()), id: \.element.id) { index, row in
@@ -223,7 +229,7 @@ struct GeneralPage: View {
                         HStack(spacing: 8) {
                             StatusPill(text: row.allowed ? L10n.t("Erlaubt") : L10n.t("Nicht erlaubt"), tone: row.allowed ? .ok : .warning)
                             if let action = row.actionTitle, !row.allowed {
-                                QuietButton(title: action) { model.actions.permission(row.kind) }
+                                QuietButton(title: action, help: L10n.t("Berechtigung erlauben oder in den Systemeinstellungen öffnen")) { model.actions.permission(row.kind) }
                             }
                         }
                     })
@@ -265,17 +271,20 @@ struct RecordingPage: View {
                         .padding(.vertical, 5)
                         .frame(maxWidth: 240)
                         .background(RoundedRectangle(cornerRadius: 8).fill(VDStyle.swiftUIControl))
+                        .hoverHighlight(radius: 8)
                     }
                     .menuStyle(.button)
                     .menuIndicator(.hidden)
                     .buttonStyle(.plain)
+                    .help(L10n.t("Mikrofon wählen"))
                     .fixedSize()
                 }
             }
             Card(title: "Panel") {
                 Line(title: L10n.t("Beim Öffnen"), detail: L10n.t("Entspricht dem Schloss im Panel"), divider: false) {
                     Segmented(
-                        options: [(false, L10n.t("Sofort aufnehmen")), (true, L10n.t("Halten zum Sprechen"))],
+                        options: [(false, L10n.t("Sofort aufnehmen"), L10n.t("Das Panel nimmt sofort auf, sobald es sich öffnet")),
+                                  (true, L10n.t("Halten zum Sprechen"), L10n.t("Das Panel wartet, bis du die Taste hältst"))],
                         selection: model.pushToTalk, choose: model.actions.setPushToTalk)
                 }
             }
@@ -312,7 +321,8 @@ struct RecognitionPage: View {
                             StatusPill(text: row.pill.label, tone: pillTone(row.pill))
                         })
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(HoverButtonStyle(radius: 0))
+                    .help(L10n.t("%@ für die Erkennung wählen", row.title))
                 }
                 if let note = model.engineNote {
                     Text(note)
@@ -326,11 +336,14 @@ struct RecognitionPage: View {
                         .overlay(alignment: .top) { Rectangle().fill(VDStyle.swiftUILine).frame(height: 1) }
                 }
             }
-            Card(title: L10n.t("Sprache")) {
-                Line(title: L10n.t("Sprache"), detail: languageDetail, detailWarning: missingModelNote != nil, divider: false) {
-                    Segmented(
-                        options: SpeechLanguage.allCases.map { ($0, $0.shortTitle) },
-                        selection: model.language, choose: model.actions.chooseLanguage)
+            // The language only matters for Apple's recognizer; local models detect it themselves.
+            if model.appleInUse {
+                Card(title: L10n.t("Sprache")) {
+                    Line(title: L10n.t("Sprache"), detail: languageDetail, detailWarning: missingModelNote != nil, divider: false) {
+                        Segmented(
+                            options: SpeechLanguage.allCases.map { ($0, $0.shortTitle, L10n.t("Erkennung auf %@ stellen", $0.shortTitle)) },
+                            selection: model.language, choose: model.actions.chooseLanguage)
+                    }
                 }
             }
         }
@@ -377,6 +390,27 @@ private struct HotkeyRecordingField: View {
 }
 
 extension GeneralPage {
+    /// "Beim Anmelden starten", and, when macOS still waits for the user's
+    /// approval, a note with a button to the Login Items pane.
+    @ViewBuilder var loginItemLines: some View {
+        Line(title: L10n.t("Beim Anmelden starten"),
+             detail: model.loginItemNeedsApproval
+                ? L10n.t("Wartet auf deine Erlaubnis in den Systemeinstellungen")
+                : L10n.t("Voice Drop startet, sobald du dich am Mac anmeldest")) {
+            Toggle("", isOn: Binding(get: { model.openAtLogin }, set: model.actions.setOpenAtLogin))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .tint(VDStyle.swiftUIAccent)
+                .help(L10n.t("Voice Drop beim Anmelden automatisch starten"))
+        }
+        if model.loginItemNeedsApproval {
+            Line(title: L10n.t("In den Systemeinstellungen unter Anmeldeobjekte erlauben")) {
+                QuietButton(title: L10n.t("Öffnen…"), help: L10n.t("Anmeldeobjekte in den Systemeinstellungen öffnen"),
+                            action: model.actions.openLoginItemsSettings)
+            }
+        }
+    }
+
     /// Under the hotkey row: the recording hint, a problem, or how a tap is told apart.
     var hotkeyDetail: String {
         if model.hotkeyRecording { return model.hotkeyRecordingHint ?? "" }
@@ -396,7 +430,7 @@ struct DestinationsPage: View {
                 Line(title: orcaTitle, detail: orcaDetail, divider: false, leading: {
                     Circle().fill(model.orcaNotice == nil ? VDStyle.swiftUIOk : VDStyle.swiftUIWarning).frame(width: 8, height: 8)
                 }, trailing: {
-                    QuietButton(title: L10n.t("Neu prüfen"), action: model.actions.recheckOrca)
+                    QuietButton(title: L10n.t("Neu prüfen"), help: L10n.t("Orca erneut abfragen"), action: model.actions.recheckOrca)
                 })
             }
             if let notice = model.destinationNotice {
@@ -446,7 +480,8 @@ struct DestinationsPage: View {
                         .font(.system(size: 12))
                         .foregroundColor(VDStyle.swiftUIFaint)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HoverButtonStyle(radius: 6))
+                .help(L10n.t("Suche leeren"))
             }
         }
         .padding(.horizontal, 10)
@@ -467,7 +502,8 @@ struct DestinationsPage: View {
                         if let badge = item.badge { BadgeView(badge: badge) }
                     })
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HoverButtonStyle(radius: 0))
+                .help(L10n.t("An %@ senden", item.label))
             }
         }
     }
@@ -518,6 +554,7 @@ struct AppearancePage: View {
                         value: Binding(get: { model.transparency }, set: model.actions.setTransparency),
                         in: 0...PanelAppearance.maxTransparency)
                         .tint(VDStyle.swiftUIAccent)
+                        .help(L10n.t("Transparenz des Panels einstellen"))
                     StatusPill(text: "\(Int((model.transparency * 100).rounded())) %")
                         .frame(minWidth: 44)
                 }
@@ -571,10 +608,10 @@ struct AboutPage: View {
             Card {
                 Line(title: L10n.t("Datenschutz"), detail: L10n.t("Erkennung nur auf diesem Mac. Kein Netz, keine Telemetrie."), divider: false) { EmptyView() }
                 Line(title: L10n.t("Lizenzen"), detail: "transcribe.cpp, ggml (MIT) · miniz · Silero VAD") {
-                    QuietButton(title: L10n.t("Anzeigen"), action: model.actions.revealLicenses)
+                    QuietButton(title: L10n.t("Anzeigen"), help: L10n.t("Lizenzen im Finder zeigen"), action: model.actions.revealLicenses)
                 }
                 Line(title: L10n.t("Fehlerprotokoll"), detail: "~/Library/Logs/VoiceDrop.log") {
-                    QuietButton(title: L10n.t("Im Finder"), action: model.actions.revealErrorLog)
+                    QuietButton(title: L10n.t("Im Finder"), help: L10n.t("Fehlerprotokoll im Finder zeigen"), action: model.actions.revealErrorLog)
                 }
             }
             Card {
@@ -584,6 +621,7 @@ struct AboutPage: View {
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .tint(VDStyle.swiftUIAccent)
+                        .help(L10n.t("Sprachprotokoll ein- oder ausschalten"))
                 }
             }
         }

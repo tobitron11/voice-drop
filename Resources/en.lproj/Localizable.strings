@@ -164,9 +164,45 @@
 "Erst die laufende Aufnahme beenden, dann ändern" = "Finish the current recording first, then change it";
 
 
+/* Settings and popover, round 2 */
+"Beim Anmelden starten" = "Open at login";
+"Voice Drop startet, sobald du dich am Mac anmeldest" = "Voice Drop starts when you log in to your Mac";
+"In den Systemeinstellungen unter Anmeldeobjekte erlauben" = "Allow it in System Settings under Login Items";
+"Anmeldeobjekte in den Systemeinstellungen öffnen" = "Open Login Items in System Settings";
+"Voice Drop beim Anmelden automatisch starten" = "Start Voice Drop automatically when you log in";
+"Seite „%@“ öffnen" = "Open “%@”";
+"Aufnahme des Tastenkürzels abbrechen" = "Cancel recording the shortcut";
+"Neues Tastenkürzel aufnehmen" = "Record a new shortcut";
+"Berechtigung erlauben oder in den Systemeinstellungen öffnen" = "Allow the permission or open it in System Settings";
+"Orca erneut abfragen" = "Ask Orca again";
+"Lizenzen im Finder zeigen" = "Show licenses in Finder";
+"Fehlerprotokoll im Finder zeigen" = "Show the error log in Finder";
+"Der Sprache des Macs folgen" = "Follow the language of the Mac";
+"Voice Drop auf Deutsch" = "Voice Drop in German";
+"Voice Drop auf Englisch" = "Voice Drop in English";
+"Das Panel nimmt sofort auf, sobald es sich öffnet" = "The panel starts recording as soon as it opens";
+"Das Panel wartet, bis du die Taste hältst" = "The panel waits until you hold the key";
+"Erkennung auf %@ stellen" = "Set recognition to %@";
+"%@ für die Erkennung wählen" = "Use %@ for recognition";
+"An %@ senden" = "Send to %@";
+"Suche leeren" = "Clear search";
+"Mikrofon wählen" = "Choose microphone";
+"Symbol in der Menüleiste ein- oder ausblenden" = "Show or hide the menu bar icon";
+"Sprachprotokoll ein- oder ausschalten" = "Turn the speech log on or off";
+"Transparenz des Panels einstellen" = "Adjust the panel’s transparency";
+"Wohin Sprachnotizen gehen, wählen" = "Choose where voice notes go";
+"Spracherkennung wählen" = "Choose speech recognition";
+"Einstellungen öffnen" = "Open settings";
+
 /* Sending straight to Orca */
 "Orca antwortet nicht" = "Orca isn’t answering";
 "„%@“ hat keinen Chat" = "“%@” has no chat";
 "Senden fehlgeschlagen" = "Sending failed";
 "%@ – Text in der Zwischenablage" = "%@ – text copied to the clipboard";
 "Zustellung unklar – im Chat prüfen" = "Delivery unclear – check the chat";
+
+/* Panel, round 2 */
+"Screenshot aufnehmen" = "Take a screenshot";
+"Bildschirmaufnahme in den Systemeinstellungen erlauben" = "Allow screen recording in System Settings";
+"Screenshot nicht möglich." = "Screenshot not possible.";
+"Wartet auf deine Erlaubnis in den Systemeinstellungen" = "Waiting for your approval in System Settings";
