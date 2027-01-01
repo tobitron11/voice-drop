@@ -96,4 +96,4 @@ If Voice Drop saves you some typing, you can [buy me a coffee](https://buymeacof
 
 ## Status and license
 
-Voice Drop is a personal project, version 0.1.0, in private testing. A license will be added before the repository goes public. The bundled transcribe.cpp, ggml, miniz and Silero VAD components keep their own licenses, found in `Vendor/transcribe-cpp/licenses`.
+Voice Drop is a personal project, version 0.1.0. It is released under the [MIT License](LICENSE). The bundled transcribe.cpp, ggml, miniz and Silero VAD components keep their own licenses; [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them, and the full texts are in `Vendor/transcribe-cpp/licenses` and in the app under Settings, About, Licenses.
