@@ -72,6 +72,12 @@ The code is Swift 6 with SwiftPM, AppKit and hosted SwiftUI. `Sources/VoiceDropC
 
 The [guide](docs/guide.md) covers every control, setting and `defaults` key, how sending works, the speech engines and troubleshooting.
 
+## Author
+
+Made by Tobias Plewka. Say hello on [LinkedIn](https://www.linkedin.com/in/tobias-plewka).
+
+If Voice Drop saves you some typing, you can [buy me a coffee](https://buymeacoffee.com/tobitron).
+
 ## Status and license
 
 Voice Drop is a personal project, version 0.1.0, in private testing. A license will be added before the repository goes public. The bundled transcribe.cpp, ggml, miniz and Silero VAD components keep their own licenses, found in `Vendor/transcribe-cpp/licenses`.
