@@ -122,8 +122,10 @@ Only the Command Line Tools are needed (no Xcode).
 ```sh
 swift build        # debug build
 swift test         # unit tests for VoiceDropCore
-make app           # build/Voice Drop.app, ad-hoc signed
-make install       # copies it to ~/Applications and prints the login-item steps
+make signing-cert  # once: a local, self-signed signing identity (see below)
+make app           # build/Voice Drop.app, signed with that identity (ad-hoc if it is missing)
+make install       # copies it to /Applications and prints the login-item steps
+make icon          # re-renders Resources/AppIcon.icns from Scripts/make-icon.swift
 ```
 
 Layout:
@@ -138,8 +140,10 @@ Don't start it with `swift run`. Microphone and speech access need the app bundl
 
 ```sh
 make install
-open ~/Applications/Voice\ Drop.app
+open /Applications/Voice\ Drop.app
 ```
+
+`make install` also removes an older copy from `~/Applications`.
 
 If Voice Drop is already running, quit it (popover → **Beenden**) before you open the new build.
 
@@ -152,11 +156,14 @@ To start it at login, turn on **Einstellungen… → Allgemein → Beim Anmelden
 3. Make sure Orca is running (the popover says `Bereit`).
 4. Hold the hotkey, say a sentence, let go.
 
-The app is ad-hoc signed. After each rebuild macOS may see it as a new app and ask for the permissions again. If it doesn't ask and recording fails, reset and reopen:
+**Signing.** macOS ties permissions (Microphone, Speech Recognition, Screen Recording) to the app's signature. An ad-hoc signature changes with every build, so macOS would ask again after each rebuild. `make signing-cert` creates a self-signed identity "Voice Drop Local Signing" in your login keychain once; the key stays on this Mac. `make app` signs with it when it exists, and permissions then survive rebuilds. It is not an Apple Developer ID: other Macs still treat the app as unverified.
+
+If permissions get stuck anyway (e.g. after switching from ad-hoc to the local identity) and recording fails, reset and reopen:
 
 ```sh
 tccutil reset Microphone local.voicedrop
 tccutil reset SpeechRecognition local.voicedrop
+tccutil reset ScreenCapture local.voicedrop
 ```
 
 ## Settings
