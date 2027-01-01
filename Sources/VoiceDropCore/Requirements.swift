@@ -2,13 +2,14 @@ import Foundation
 
 /// Web pages Voice Drop can open in the browser. The app itself fetches nothing.
 public enum ExternalLink: CaseIterable, Sendable {
-    case orcaDownload, buyMeACoffee, linkedIn
+    case orcaDownload, buyMeACoffee, linkedIn, repository
 
     public var url: URL {
         switch self {
         case .orcaDownload: URL(string: "https://github.com/stablyai/orca")!
         case .buyMeACoffee: URL(string: "https://buymeacoffee.com/tobitron")!
         case .linkedIn: URL(string: "https://www.linkedin.com/in/tobias-plewka")!
+        case .repository: URL(string: "https://github.com/tobitron11/voice-drop")!
         }
     }
 }

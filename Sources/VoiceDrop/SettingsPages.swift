@@ -798,6 +798,12 @@ struct AboutPage: View {
                     QuietButton(title: "LinkedIn", help: L10n.t("LinkedIn-Profil im Browser öffnen")) { model.actions.openLink(.linkedIn) }
                 }
             }
+            Card {
+                Line(title: L10n.t("Quellcode"), detail: L10n.t("tobitron11/voice-drop · Updates, Fehler melden, mitmachen"), divider: false) {
+                    QuietButton(title: "GitHub", help: L10n.t("Repository auf GitHub öffnen"),
+                                symbol: "chevron.left.forwardslash.chevron.right") { model.actions.openLink(.repository) }
+                }
+            }
         }
     }
 }

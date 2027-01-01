@@ -70,6 +70,7 @@ struct RequirementsTests {
         }
         #expect(ExternalLink.buyMeACoffee.url.absoluteString == "https://buymeacoffee.com/tobitron")
         #expect(ExternalLink.linkedIn.url.absoluteString == "https://www.linkedin.com/in/tobias-plewka")
+        #expect(ExternalLink.repository.url.absoluteString == "https://github.com/tobitron11/voice-drop")
     }
 
     @Test func orcaBundleFromTheCLIPath() {
