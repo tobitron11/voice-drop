@@ -394,7 +394,9 @@ extension GeneralPage {
     /// approval, a note with a button to the Login Items pane.
     @ViewBuilder var loginItemLines: some View {
         Line(title: L10n.t("Beim Anmelden starten"),
-             detail: L10n.t("Voice Drop startet, sobald du dich am Mac anmeldest")) {
+             detail: model.loginItemNeedsApproval
+                ? L10n.t("Wartet auf deine Erlaubnis in den Systemeinstellungen")
+                : L10n.t("Voice Drop startet, sobald du dich am Mac anmeldest")) {
             Toggle("", isOn: Binding(get: { model.openAtLogin }, set: model.actions.setOpenAtLogin))
                 .toggleStyle(.switch)
                 .labelsHidden()

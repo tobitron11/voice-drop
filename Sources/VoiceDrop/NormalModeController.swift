@@ -337,6 +337,9 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     @objc private func takeScreenshot() {
         guard !capturing, !sending, !closedAlready else { return }
         capturing = true
+        // A pending "Esc again to discard" must not survive the hidden moment.
+        escArmed = false
+        escToken += 1
         preview?.close()  // its onClose shows the panel; it is hidden right after
         hideMessage()
         panel.orderOut(nil)
@@ -363,6 +366,9 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         panel.makeFirstResponder(textView)
         switch outcome {
         case .image(let data):
+            guard NSImage(data: data) != nil else {
+                return showMessage(L10n.t("Screenshot nicht möglich."), error: true)
+            }
             add(.init(data: data, ext: "png"), title: L10n.t("Bild"))
         case .cancelled:
             break

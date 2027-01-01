@@ -51,6 +51,13 @@ final class SettingsWindowHost: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// Called when the window becomes the key window again (e.g. back from System Settings).
+    var onBecomeKey: (() -> Void)?
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        onBecomeKey?()
+    }
+
     func windowDidResignKey(_ notification: Notification) {
         onResignKey?()
     }

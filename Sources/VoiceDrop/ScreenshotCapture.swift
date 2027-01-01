@@ -17,12 +17,28 @@ enum ScreenshotCapture {
     }
 
     static let tool = "/usr/sbin/screencapture"
+    static let folderPrefix = "voicedrop-shot-"
+
+    /// Removes capture folders left behind when the app quit mid-capture.
+    static func removeLeftovers() {
+        let temp = FileManager.default.temporaryDirectory
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: temp.path)) ?? []
+        for name in names where name.hasPrefix(folderPrefix) {
+            try? FileManager.default.removeItem(at: temp.appendingPathComponent(name))
+        }
+    }
 
     /// `completion` is called once, on an arbitrary queue. The temp file (in a
     /// private 0700 directory, file mode 0600) is gone by then.
     static func run(timeout: Double = 300, completion: @escaping @Sendable (Outcome) -> Void) {
+        // Without Screen Recording, screencapture can hand back a picture of the
+        // wallpaper only. Don't capture then: ask macOS, say so, stop.
+        guard CGPreflightScreenCaptureAccess() else {
+            _ = CGRequestScreenCaptureAccess()
+            return completion(.noPermission)
+        }
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("voicedrop-shot-" + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(folderPrefix + UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -44,8 +60,8 @@ enum ScreenshotCapture {
             if let data = try? Data(contentsOf: file), !data.isEmpty {
                 return completion(.image(data))
             }
-            // Nothing came back: a cancel, or a missing permission.
-            completion(CGPreflightScreenCaptureAccess() ? .cancelled : .noPermission)
+            // Nothing came back: Esc or an empty selection (permission was checked first).
+            completion(.cancelled)
         }
     }
 }

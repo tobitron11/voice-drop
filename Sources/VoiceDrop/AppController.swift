@@ -46,6 +46,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.handFocusBack()
         }
         // Recording a hotkey only while the window has the keyboard.
+        // Back from System Settings: login item approval or permissions may have changed.
+        host.onBecomeKey = { [weak self] in self?.refreshModel() }
         host.onResignKey = { [weak self] in
             guard let self, self.hotkeyMonitor != nil else { return }
             self.stopHotkeyRecording()
@@ -88,6 +90,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ScreenshotCapture.removeLeftovers()
         Localization.apply(AppLanguage.from(stored: defaults.string(forKey: Keys.appLanguage)))
         loadHotkey()
         queryObserver = model.$destinationQuery.dropFirst().sink { [weak self] query in
