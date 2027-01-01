@@ -2,10 +2,29 @@
 # Installed by the Homebrew formula as `voice-drop`. Copies the app that Homebrew
 # built into /Applications (where Finder, Launchpad and Spotlight look) and starts it.
 #   voice-drop install     copy or update /Applications/Voice Drop.app and open it
+#   voice-drop signing-cert  once: a local signing identity, so macOS keeps the permissions across upgrades
 #   voice-drop uninstall   quit it and remove /Applications/Voice Drop.app
 set -eu
-SRC="$(cd "$(dirname "$0")/.." && pwd)/Voice Drop.app"
+# bin/voice-drop is a symlink into the keg; resolve it to find the app next to it.
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK=$(readlink "$SELF")
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+PREFIX="$(cd "$(dirname "$SELF")/.." && pwd)"
+SRC="$PREFIX/Voice Drop.app"
 DEST="/Applications/Voice Drop.app"
+SIGN_NAME="Voice Drop Local Signing"
+
+has_identity() { security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_NAME\""; }
+
+# Homebrew builds are signed ad hoc, which macOS treats as a new app after every
+# upgrade. With the local identity the signature stays the same, and so do the permissions.
+resign() {
+  for lib in "$DEST"/Contents/Frameworks/*.dylib; do codesign --force --sign "$SIGN_NAME" "$lib"; done
+  codesign --force --sign "$SIGN_NAME" "$DEST"
+  codesign --verify --strict "$DEST"
+}
 
 quit_running() {
   if pgrep -x VoiceDrop >/dev/null 2>&1; then
@@ -20,9 +39,18 @@ case "${1:-}" in
     quit_running
     rm -rf "$DEST"
     cp -R "$SRC" "$DEST"
+    if has_identity; then
+      resign
+    else
+      echo "Tip: run 'voice-drop signing-cert' once, so macOS keeps the permissions after upgrades."
+    fi
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" || true
     open "$DEST"
     echo "Installed and started $DEST"
+    ;;
+  signing-cert)
+    "$PREFIX/libexec/make-signing-cert.sh"
+    if [ -d "$DEST" ]; then resign && echo "Re-signed $DEST. Quit and reopen Voice Drop."; fi
     ;;
   uninstall)
     quit_running
@@ -30,7 +58,7 @@ case "${1:-}" in
     echo "Removed $DEST. Settings stay in the local.voicedrop defaults domain."
     ;;
   *)
-    echo "usage: voice-drop install | uninstall" >&2
+    echo "usage: voice-drop install | signing-cert | uninstall" >&2
     exit 2
     ;;
 esac
