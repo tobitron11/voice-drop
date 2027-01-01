@@ -1,0 +1,36 @@
+#!/bin/sh
+# Installed by the Homebrew formula as `voice-drop`. Copies the app that Homebrew
+# built into /Applications (where Finder, Launchpad and Spotlight look) and starts it.
+#   voice-drop install     copy or update /Applications/Voice Drop.app and open it
+#   voice-drop uninstall   quit it and remove /Applications/Voice Drop.app
+set -eu
+SRC="$(cd "$(dirname "$0")/.." && pwd)/Voice Drop.app"
+DEST="/Applications/Voice Drop.app"
+
+quit_running() {
+  if pgrep -x VoiceDrop >/dev/null 2>&1; then
+    osascript -e 'quit app id "local.voicedrop"' >/dev/null 2>&1 || true
+    i=0; while pgrep -x VoiceDrop >/dev/null 2>&1 && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  fi
+}
+
+case "${1:-}" in
+  install)
+    [ -d "$SRC" ] || { echo "No app at $SRC. Reinstall with: brew reinstall voice-drop" >&2; exit 1; }
+    quit_running
+    rm -rf "$DEST"
+    cp -R "$SRC" "$DEST"
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" || true
+    open "$DEST"
+    echo "Installed and started $DEST"
+    ;;
+  uninstall)
+    quit_running
+    rm -rf "$DEST"
+    echo "Removed $DEST. Settings stay in the local.voicedrop defaults domain."
+    ;;
+  *)
+    echo "usage: voice-drop install | uninstall" >&2
+    exit 2
+    ;;
+esac

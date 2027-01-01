@@ -1,6 +1,8 @@
 APP_NAME   := Voice Drop
 BUNDLE     := build/$(APP_NAME).app
 BIN_NAME   := VoiceDrop
+# Extra flags for swift build, e.g. SWIFT_FLAGS=--disable-sandbox inside Homebrew's sandbox.
+SWIFT_FLAGS ?=
 INSTALL_DIR := /Applications
 OLD_INSTALL_DIR := $(HOME)/Applications
 # A stable signing identity keeps macOS permissions across rebuilds; ad-hoc ("-") is the fallback.
@@ -12,7 +14,7 @@ SIGN_ID    := $(shell security find-identity -p codesigning 2>/dev/null | grep -
 all: app
 
 build:
-	swift build -c release
+	swift build -c release $(SWIFT_FLAGS)
 
 test:
 	swift test
@@ -20,7 +22,7 @@ test:
 app: build
 	rm -rf "$(BUNDLE)"
 	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Resources"
-	cp "$$(swift build -c release --show-bin-path)/$(BIN_NAME)" "$(BUNDLE)/Contents/MacOS/$(BIN_NAME)"
+	cp "$$(swift build -c release $(SWIFT_FLAGS) --show-bin-path)/$(BIN_NAME)" "$(BUNDLE)/Contents/MacOS/$(BIN_NAME)"
 	install_name_tool -delete_rpath "$(CURDIR)/Vendor/transcribe-cpp/lib" "$(BUNDLE)/Contents/MacOS/$(BIN_NAME)"
 	cp Resources/Info.plist "$(BUNDLE)/Contents/Info.plist"
 	plutil -lint "$(BUNDLE)/Contents/Info.plist"
