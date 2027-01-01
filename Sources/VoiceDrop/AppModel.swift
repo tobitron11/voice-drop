@@ -82,6 +82,10 @@ struct AppActions {
     var revealErrorLog: () -> Void
     var setOpenAtLogin: (Bool) -> Void
     var openLoginItemsSettings: () -> Void
+    /// Download, start or open Orca, from a requirement row or an Orca notice.
+    var requirement: (Requirement.Action) -> Void
+    /// Opens a web page in the browser.
+    var openLink: (ExternalLink) -> Void
     var quit: () -> Void
 
     /// Does nothing. For rendering views without an app behind them.
@@ -91,7 +95,7 @@ struct AppActions {
         setChimeEnabled: { _ in }, setChimeSound: { _, _ in }, setChimeVolume: { _ in }, previewChime: { _ in },
         setIconShown: { _ in }, setDebugSpeech: { _ in }, setAppLanguage: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
         openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {},
-        setOpenAtLogin: { _ in }, openLoginItemsSettings: {}, quit: {}) }
+        setOpenAtLogin: { _ in }, openLoginItemsSettings: {}, requirement: { _ in }, openLink: { _ in }, quit: {}) }
 }
 
 /// Everything the popover and the settings window show. `AppController` keeps
@@ -100,6 +104,10 @@ struct AppActions {
 final class AppModel: ObservableObject {
     @Published var status = StatusSummary.make(orca: nil, recording: false)
     @Published var orcaNotice: String?
+    /// The last answer of `orca status`; nil until the first one.
+    @Published var orcaStatus: OrcaStatus?
+    /// The Orca CLI path was set by hand (`orcaPath` or `VOICEDROP_ORCA`).
+    @Published var orcaPathIsCustom = false
     @Published var hotkeyCaps: [String] = []
     @Published var hotkeyNote: String?
     /// True while the settings window records a new hotkey.
@@ -131,6 +139,8 @@ final class AppModel: ObservableObject {
     /// Registered, but the user still has to allow it under Login Items.
     @Published var loginItemNeedsApproval = false
     @Published var permissions: [PermissionRow] = []
+    /// Orca and its speech models, for the "Voraussetzungen" card.
+    @Published var requirements: [Requirement] = []
     @Published var debugSpeech = false
     @Published var page = SettingsPage.general
     /// The chosen language of Voice Drop's own texts.

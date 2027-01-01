@@ -134,18 +134,28 @@ struct PopoverView: View {
         }
     }
 
+    /// Download or start Orca, whichever is missing; nil while it is only being
+    /// checked, or when a path set by hand is wrong (then "Neu prüfen" after fixing it).
+    private var orcaAction: Requirement.Action? {
+        if model.orcaStatus == .notFound, model.orcaPathIsCustom { return nil }
+        return model.requirements.first(where: { $0.kind == .orcaInstalled })?.action
+            ?? model.requirements.first(where: { $0.kind == .orcaRunning })?.action
+    }
+
     private func alert(_ notice: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 12))
-            Text(model.status.title == L10n.t("Orca nicht gefunden")
-                 ? L10n.t("Orca-Pfad prüfen, dann neu prüfen.")
-                 : L10n.t("Starte Orca, dann ist alles bereit."))
+            Text(model.orcaStatus != .notFound ? L10n.t("Starte Orca, dann ist alles bereit.")
+                 : model.orcaPathIsCustom ? L10n.t("Kein Orca unter dem eingestellten Pfad.")
+                 : L10n.t("Voice Drop sendet über Orca. Installiere es zuerst."))
                 .font(.system(size: 12))
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: model.actions.recheckOrca) {
-                Text(L10n.t("Neu prüfen"))
+            Button {
+                if let action = orcaAction { model.actions.requirement(action) } else { model.actions.recheckOrca() }
+            } label: {
+                Text(orcaAction.map(requirementActionTitle) ?? L10n.t("Neu prüfen"))
                     .font(.system(size: 12))
                     .foregroundColor(VDStyle.swiftUIText)
                     .padding(.horizontal, 10)
@@ -153,7 +163,7 @@ struct PopoverView: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(VDStyle.swiftUIControl))
             }
             .buttonStyle(HoverButtonStyle())
-            .help(L10n.t("Orca erneut abfragen"))
+            .help(orcaAction.map(requirementActionHelp) ?? L10n.t("Orca erneut abfragen"))
         }
         .foregroundColor(VDStyle.swiftUIWarning)
         .padding(.horizontal, 10)

@@ -174,6 +174,60 @@ private func pillTone(_ pill: EnginePill) -> StatusPill.Tone {
     }
 }
 
+/// The button label for a requirement's action.
+func requirementActionTitle(_ action: Requirement.Action) -> String {
+    switch action {
+    case .downloadOrca: L10n.t("Herunterladen")
+    case .startOrca: L10n.t("Orca starten")
+    case .openOrca: L10n.t("Orca öffnen")
+    }
+}
+
+func requirementActionHelp(_ action: Requirement.Action) -> String {
+    switch action {
+    case .downloadOrca: L10n.t("Orcas Seite im Browser öffnen")
+    case .startOrca: L10n.t("Orca starten und erneut prüfen")
+    case .openOrca: L10n.t("Orca öffnen, um Sprachmodelle zu installieren")
+    }
+}
+
+/// One row of "Voraussetzungen": a status dot, what it is, a pill and the action.
+private struct RequirementLine: View {
+    let row: Requirement
+    let divider: Bool
+    let perform: (Requirement.Action) -> Void
+
+    var body: some View {
+        Line(title: row.title, detail: row.detail, detailWarning: row.state == .missing, divider: divider, leading: {
+            Circle().fill(dot).frame(width: 8, height: 8)
+        }, trailing: {
+            HStack(spacing: 8) {
+                StatusPill(text: pill, tone: row.state == .ok ? .ok : row.state == .missing ? .warning : .neutral)
+                if let action = row.action {
+                    QuietButton(title: requirementActionTitle(action), help: requirementActionHelp(action)) { perform(action) }
+                }
+            }
+        })
+    }
+
+    private var dot: Color {
+        switch row.state {
+        case .ok: VDStyle.swiftUIOk
+        case .missing: VDStyle.swiftUIWarning
+        case .optional, .checking: VDStyle.swiftUIFaint
+        }
+    }
+
+    private var pill: String {
+        switch row.state {
+        case .checking: L10n.t("Prüfe…")
+        case .optional: L10n.t("Optional")
+        case .ok: row.kind == .orcaRunning ? L10n.t("Läuft") : L10n.t("Vorhanden")
+        case .missing: row.kind == .orcaRunning ? L10n.t("Läuft nicht") : L10n.t("Fehlt")
+        }
+    }
+}
+
 // MARK: Allgemein
 
 struct GeneralPage: View {
@@ -220,6 +274,11 @@ struct GeneralPage: View {
                         .help(L10n.t("Symbol in der Menüleiste ein- oder ausblenden"))
                 }
                 loginItemLines
+            }
+            Card(title: L10n.t("Voraussetzungen")) {
+                ForEach(Array(model.requirements.enumerated()), id: \.element.id) { index, row in
+                    RequirementLine(row: row, divider: index > 0, perform: model.actions.requirement)
+                }
             }
             Card(title: L10n.t("Berechtigungen")) {
                 ForEach(Array(model.permissions.enumerated()), id: \.element.id) { index, row in
@@ -404,6 +463,11 @@ struct RecognitionPage: View {
                         .overlay(alignment: .top) { Rectangle().fill(VDStyle.swiftUILine).frame(height: 1) }
                 }
             }
+            if let models = model.requirements.first(where: { $0.kind == .speechModels }) {
+                Card {
+                    RequirementLine(row: models, divider: false, perform: model.actions.requirement)
+                }
+            }
             // The language only matters for Apple's recognizer; local models detect it themselves.
             if model.appleInUse {
                 Card(title: L10n.t("Sprache")) {
@@ -498,7 +562,12 @@ struct DestinationsPage: View {
                 Line(title: orcaTitle, detail: orcaDetail, divider: false, leading: {
                     Circle().fill(model.orcaNotice == nil ? VDStyle.swiftUIOk : VDStyle.swiftUIWarning).frame(width: 8, height: 8)
                 }, trailing: {
-                    QuietButton(title: L10n.t("Neu prüfen"), help: L10n.t("Orca erneut abfragen"), action: model.actions.recheckOrca)
+                    HStack(spacing: 8) {
+                        if let action = orcaAction {
+                            QuietButton(title: requirementActionTitle(action), help: requirementActionHelp(action)) { model.actions.requirement(action) }
+                        }
+                        QuietButton(title: L10n.t("Neu prüfen"), help: L10n.t("Orca erneut abfragen"), action: model.actions.recheckOrca)
+                    }
                 })
             }
             if let notice = model.destinationNotice {
@@ -523,13 +592,19 @@ struct DestinationsPage: View {
         }
     }
 
+    /// Download or start Orca, when that is what's missing.
+    private var orcaAction: Requirement.Action? {
+        model.requirements.first(where: { $0.kind == .orcaInstalled })?.action
+            ?? model.requirements.first(where: { $0.kind == .orcaRunning })?.action
+    }
+
     private var orcaTitle: String {
-        if model.status.title == L10n.t("Orca nicht gefunden") { return L10n.t("Orca nicht gefunden") }
+        if model.orcaStatus == .notFound { return L10n.t("Orca nicht gefunden") }
         return model.orcaNotice ?? L10n.t("Orca läuft")
     }
 
     private var orcaDetail: String {
-        if model.status.title == L10n.t("Orca nicht gefunden") { return L10n.t("Pfad zur Orca-Programmdatei prüfen") }
+        if model.orcaStatus == .notFound { return L10n.t("Orca installieren oder den Pfad prüfen") }
         return model.orcaNotice == nil ? L10n.t("Bots und Chats werden von Orca gelesen") : L10n.t("Starte Orca, dann erscheinen alle Chats")
     }
 
@@ -690,6 +765,14 @@ struct AboutPage: View {
                         .labelsHidden()
                         .tint(VDStyle.swiftUIAccent)
                         .help(L10n.t("Sprachprotokoll ein- oder ausschalten"))
+                }
+            }
+            Card(title: L10n.t("Unterstützen")) {
+                Line(title: L10n.t("Gefällt dir Voice Drop?"), detail: L10n.t("Spendier mir einen Kaffee"), divider: false) {
+                    QuietButton(title: "Buy Me a Coffee", help: L10n.t("buymeacoffee.com im Browser öffnen")) { model.actions.openLink(.buyMeACoffee) }
+                }
+                Line(title: "Tobias Plewka", detail: L10n.t("Fragen, Ideen, Feedback")) {
+                    QuietButton(title: "LinkedIn", help: L10n.t("LinkedIn-Profil im Browser öffnen")) { model.actions.openLink(.linkedIn) }
                 }
             }
         }

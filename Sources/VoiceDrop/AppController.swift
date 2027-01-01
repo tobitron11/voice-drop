@@ -37,6 +37,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var appliedDirectoryGeneration = 0
     var onOrcaStatusChanged: (() -> Void)?
     private var launchNoticePending = false
+    /// True until the first Orca status answer after launch.
+    private var launchRequirementsPending = false
     private lazy var settings: SettingsWindowHost = {
         let host = SettingsWindowHost(model: model)
         host.onClose = { [weak self] in
@@ -87,6 +89,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         static let speechEngine = EngineChoice.defaultsKey
         static let appLanguage = AppLanguage.defaultsKey
         static let debugSpeech = "debugSpeech"
+        /// Set once the settings window was opened because Orca was missing at launch.
+        static let requirementsShown = "requirementsShown"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -121,6 +125,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.updateStatusIcon()
             self.refreshModel()
             self.showLaunchNoticeIfDue()
+            self.showRequirementsIfOrcaMissing()
         }
         applyIconSetting()
         // The speech recognition prompt only when Apple's recognizer is the engine in use.
@@ -130,6 +135,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             AppleEngine.requestMissingAccess(includeSpeech: false)
         }
         launchNoticePending = true
+        launchRequirementsPending = true
         refreshOrcaStatus()
         preloadLocalEngine()
     }
@@ -373,6 +379,55 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Orca
 
+    /// When the first check after launch finds no Orca at the default path, the
+    /// settings window opens on "Allgemein", where "Voraussetzungen" says what
+    /// to install. Only once ever, and never for a path set by hand (that is a
+    /// wrong path, not a new user) or in the middle of a drop.
+    private func showRequirementsIfOrcaMissing() {
+        guard launchRequirementsPending, let status = orcaStatus else { return }
+        launchRequirementsPending = false
+        guard status == .notFound, customOrcaPath == nil,
+              !defaults.bool(forKey: Keys.requirementsShown),
+              case .idle = machine.state else { return }
+        defaults.set(true, forKey: Keys.requirementsShown)
+        showSettings(page: .general)
+    }
+
+    /// The Orca CLI path when it was set by hand, nil for the default.
+    private var customOrcaPath: String? {
+        let path = orcaPath
+        return path == OrcaClient.defaultPath ? nil : path
+    }
+
+    /// Download, start or bring forward Orca. After a start, Orca is asked again
+    /// a few times, since its runtime takes a moment to answer.
+    private func performRequirement(_ action: Requirement.Action) {
+        if action == .downloadOrca {
+            NSWorkspace.shared.open(ExternalLink.orcaDownload.url)
+            return
+        }
+        guard let app = OrcaApp.bundleURL(cliPath: orcaPath)
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: OrcaApp.bundleIdentifier) else {
+            NSWorkspace.shared.open(ExternalLink.orcaDownload.url)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
+            if let error { FileLog.error("Could not open Orca", error) }
+        }
+        // "Orca öffnen" may start it too: check again unless it already runs.
+        guard orcaStatus != .running else { return }
+        for delay in [3.0, 8.0, 15.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.orcaStatus != .running else { return }
+                    self.refreshOrcaStatus()
+                }
+            }
+        }
+    }
+
     private var orcaPath: String {
         OrcaClient.resolvePath(
             environment: ProcessInfo.processInfo.environment,
@@ -420,7 +475,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, generation == self.orcaStatusGeneration else { return }
+                    let cameUp = self.orcaStatus != nil && self.orcaStatus != .running && status == .running
                     self.orcaStatus = status
+                    // Orca just started: its bots and chats are there now.
+                    if cameUp { self.refreshDirectory() }
                     self.onOrcaStatusChanged?()
                     done?()
                 }
@@ -680,6 +738,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self?.refreshModel()
             },
             openLoginItemsSettings: { SMAppService.openSystemSettingsLoginItems() },
+            requirement: { [weak self] action in self?.performRequirement(action) },
+            openLink: { link in NSWorkspace.shared.open(link.url) },
             quit: { NSApp.terminate(nil) })
     }
 
@@ -722,6 +782,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         set(\.status, StatusSummary.make(orca: orcaStatus, recording: isRecording))
         set(\.orcaNotice, orcaStatus?.notice)
+        set(\.orcaStatus, orcaStatus)
+        set(\.orcaPathIsCustom, customOrcaPath != nil)
         set(\.hotkeyCaps, hotkey.keyCaps(keyLabel: KeyboardLayout.label(for: hotkey)))
         var notes: [String] = []
         if !hotkeyRegistered { notes.append(L10n.t("belegt, nicht aktiv")) }
@@ -788,6 +850,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 actionTitle: { switch row.access { case .allowed: nil; case .notAsked: L10n.t("Erlauben"); case .denied: L10n.t("Öffnen…") } }())
         })
         set(\.debugSpeech, defaults.bool(forKey: Keys.debugSpeech))
+        set(\.requirements, Requirement.rows(orca: orcaStatus, models: inputs.models.count, hasVAD: inputs.vad != nil, customPath: customOrcaPath))
     }
 
     // MARK: Settings window
