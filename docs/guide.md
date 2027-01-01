@@ -7,7 +7,7 @@ A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey
 ## What it does
 
 - Runs as a background agent (no Dock icon), all in dark glass whatever the system appearance. The menu bar icon is a drop with three voice bars: plain when idle, a filled coral drop with moving bars while audio is being recorded, with an amber "!" when Orca can't be reached.
-- A click on the icon opens a popover: the status (Bereit, Nimmt auf, Orca läuft nicht with **Neu prüfen**), the hotkey as key caps, and three rows that each open a menu: **Senden an** (bots, Project Leads, "Weitere…"), **Erkennung** (engine and language) and **Mikrofon**. Then **Einstellungen…** (⌘,) and **Beenden** (⌘Q); Esc closes it. Opening it brings Voice Drop forward; closing it gives the focus back to the app you were in.
+- A click on the icon opens a popover: the status (Bereit, Nimmt auf, Orca läuft nicht with **Neu prüfen**), the hotkey as key caps, and three rows that each open a menu: **Senden an** (favorites, bots, "Weitere…"), **Erkennung** (engine and language) and **Mikrofon**. Then **Einstellungen…** (⌘,) and **Beenden** (⌘Q); Esc closes it. Opening it brings Voice Drop forward; closing it gives the focus back to the app you were in.
 
 One hotkey (default **Control+Option+Space**), two modes:
 
@@ -67,9 +67,11 @@ The panel can be dragged by its background or the chip. Its spot is remembered p
 
 The popover row, the panel chip and the settings page all show the same list, refreshed each time one of them opens. It asks the local Orca CLI (`/Applications/Orca.app/Contents/Resources/bin/orca`), off the main thread, with a 5 s timeout:
 
-- the bots from `orca bot list --json`, shown as `bot:<name>`
-- the chats whose title starts with `Project Lead · ` from `orca agent list --json`
-- **Weitere…**: opens **Senden an** in the settings window, with every titled chat, a search field and a badge per chat (BOT, Claude, Pi, Codex, …)
+- **Favoriten**: bots and chats you starred on the **Senden an** settings page, in the order you starred them (`favoriteDestinations` in `defaults`, a list of addresses). A favorite Orca no longer lists is hidden, not deleted.
+- **Bots**: the other bots from `orca bot list --json`, shown as `bot:<name>`
+- **Weitere…**: opens **Senden an** in the settings window, with every titled chat from `orca agent list --json`, grouped by agent, and a search field
+
+No chat gets a place in these menus because of its title or its bot; what is close at hand is what you star.
 
 There is no default. The choice is stored in `defaults` as `destination` (the address, `bot:<name>` or `orca_session_id:<id>`) and `destinationLabel`.
 
@@ -95,7 +97,7 @@ Sending is `orca agent send --id=orca_session_id:<chat> --text=<text> --json`, t
 - **Allgemein**: the hotkey (**Ändern…**), the menu bar icon (`showMenuBarIcon`), **Beim Anmelden starten** (open at login, through macOS's login item; if macOS wants your approval, a note with a button opens System Settings > Login Items), and the permissions with a button when one is missing. Speech recognition is only listed while Apple's recognizer is in use.
 - **Aufnahme**: the microphone (`inputDeviceUID`), what the panel does on open (**Sofort aufnehmen** / **Halten zum Sprechen**, `micPushToTalk`, the same as the lock in the panel; a change applies to the next panel), a note that Esc cancels in Quick Mode, and the Quick Mode **Töne**: on/off (`chimeEnabled`), the sound at start and at end (macOS system sounds, with a play button), and the volume. Choosing a sound plays it.
 - **Erkennung**: the speech engine with a status per engine (Live, Bereit, Geladen, Nicht geladen) and the language (`speechEngine`, `language`). The language card only shows while Apple's recognizer is in use; local models detect the language themselves and never get a hint.
-- **Senden an**: Orca's status with **Neu prüfen**, a search field (title, workspace and repo; case and accents don't matter), and every destination grouped as Bots, Project Leads and Weitere Chats (`destination`, `destinationLabel`).
+- **Senden an**: Orca's status with **Neu prüfen**, a search field (title, workspace and repo; case and accents don't matter), and every destination grouped as Favoriten, Bots and one group per agent as Orca names it in `orca agent list` (Claude-Chats, Pi-Chats, …; chats without an agent under Weitere Chats). The star on each row adds it to or removes it from the favorites (`destination`, `destinationLabel`, `favoriteDestinations`).
 - **Darstellung**: how see-through the panel is (0–70 %, `panelTransparency`) with a live preview.
 - **Über**: version, privacy, the bundled licenses, the error log, and **Sprachprotokoll (Fehlersuche)** (`debugSpeech`): writes what the recognizer reports and what Voice Drop made of it to `~/Library/Logs/VoiceDrop-speech.log` (mode 600). It contains what you said; it stays on this Mac.
 

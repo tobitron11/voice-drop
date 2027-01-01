@@ -584,9 +584,11 @@ struct DestinationsPage: View {
             }
             Card {
                 searchField
-                group("Bots", model.destinations.bots)
-                group("Project Leads", model.destinations.projectLeads)
-                group(L10n.t("Weitere Chats"), model.destinations.others)
+                group(L10n.t("Favoriten"), model.destinations.favorites, starred: true)
+                group(L10n.t("Bots"), model.destinations.bots)
+                ForEach(model.destinations.agents, id: \.agent?.label) { agentGroup in
+                    group(agentGroup.agent.map { L10n.t("%@-Chats", $0.label) } ?? L10n.t("Weitere Chats"), agentGroup.chats)
+                }
                 if model.destinations.isEmpty {
                     Text(L10n.t("Nichts gefunden"))
                         .font(.system(size: 12))
@@ -638,7 +640,9 @@ struct DestinationsPage: View {
         .padding(10)
     }
 
-    @ViewBuilder private func group(_ title: String, _ items: [Destination]) -> some View {
+    /// One section of the list. Each row picks the destination; the star on
+    /// the right adds it to or removes it from the favorites.
+    @ViewBuilder private func group(_ title: String, _ items: [Destination], starred: Bool = false) -> some View {
         if !items.isEmpty {
             CardHeader(text: title)
             ForEach(Array(items.enumerated()), id: \.element.address) { index, item in
@@ -647,11 +651,25 @@ struct DestinationsPage: View {
                     Line(title: item.label, detail: detail(of: item), divider: index > 0, selected: on, leading: {
                         Radio(on: on)
                     }, trailing: {
-                        if let badge = item.badge { BadgeView(badge: badge) }
+                        // Badges tell favorites apart; in the other groups the header says it.
+                        if starred, let badge = item.badge { BadgeView(badge: badge) }
+                        Color.clear.frame(width: 22, height: 1)  // room for the star
                     })
                 }
                 .buttonStyle(HoverButtonStyle(radius: 0))
                 .help(L10n.t("An %@ senden", item.label))
+                .overlay(alignment: .trailing) {
+                    Button { model.actions.toggleFavorite(item) } label: {
+                        Image(systemName: starred ? "star.fill" : "star")
+                            .font(.system(size: 12))
+                            .foregroundColor(starred ? Color.yellow : VDStyle.swiftUIFaint)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(HoverButtonStyle(radius: 6))
+                    .help(starred ? L10n.t("Aus Favoriten entfernen") : L10n.t("Zu Favoriten hinzufügen"))
+                    .padding(.trailing, 14)
+                }
             }
         }
     }

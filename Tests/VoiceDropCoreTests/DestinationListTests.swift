@@ -52,35 +52,78 @@ import Testing
         #expect(chat("1", "a", agent: "pi", repo: "r") == chat("1", "a"))
     }
 
-    @Test func listGroupsBotsLeadsOthers() {
+    @Test func groupsBotsAndChatsByAgent() {
         let list = DestinationList.make(directory: directory, query: "")
+        #expect(list.favorites.isEmpty)
         #expect(list.bots.map(\.label) == ["Release Helper"])
-        #expect(list.projectLeads.map(\.label) == ["Project Lead · Acme Portal"])
-        #expect(list.others.map(\.label) == ["Fix login timeout", "Frau Müller"])
+        #expect(list.agents.map(\.agent) == [.claude, .pi, nil])
+        #expect(list.agents.map { $0.chats.map(\.label) } == [["Project Lead · Acme Portal"], ["Fix login timeout"], ["Frau Müller"]])
+    }
+
+    @Test func noTitleIsSpecial() {
+        // "Project Lead · …" used to get its own group; now only the agent counts.
+        let list = DestinationList.make(directory: directory, query: "")
+        #expect(list.agents.first { $0.agent == .claude }?.chats.map(\.label) == ["Project Lead · Acme Portal"])
+    }
+
+    @Test func agentGroupsAreSortedAndKeepNewestFirst() {
+        let dir = OrcaDirectory(bots: [], chats: [
+            chat("a", "newest pi", agent: "pi"), chat("b", "no agent"), chat("c", "codex one", agent: "codex"),
+            chat("d", "older pi", agent: "Pi"), chat("e", "claude one", agent: "claude"),
+        ])
+        let list = DestinationList.make(directory: dir, query: "")
+        #expect(list.agents.map(\.agent) == [.claude, .codex, .pi, nil])
+        #expect(list.agents[2].chats.map(\.label) == ["newest pi", "older pi"])
+    }
+
+    @Test func favoritesComeFirstInStarredOrderAndAreNotRepeated() {
+        let list = DestinationList.make(directory: directory, query: "",
+                                        favorites: ["orca_session_id:3", "bot:Release Helper", "orca_session_id:gone"])
+        #expect(list.favorites.map(\.label) == ["Frau Müller", "Release Helper"])
+        #expect(list.bots.isEmpty)
+        #expect(list.agents.map(\.agent) == [.claude, .pi])
+    }
+
+    @Test func searchFiltersFavoritesToo() {
+        let list = DestinationList.make(directory: directory, query: "müller", favorites: ["orca_session_id:3", "bot:Release Helper"])
+        #expect(list.favorites.map(\.label) == ["Frau Müller"])
+        #expect(list.bots.isEmpty && list.agents.isEmpty)
+    }
+
+    @Test func storedFavoritesAreCleaned() {
+        #expect(Favorites.stored(nil) == [])
+        #expect(Favorites.stored("bot:x") == [])
+        #expect(Favorites.stored([" bot:x ", "", 3, "bot:x", "orca_session_id:1"]) == ["bot:x", "orca_session_id:1"])
+    }
+
+    @Test func togglingAddsAtTheEndAndRemoves() {
+        #expect(Favorites.toggled("b", in: ["a"]) == ["a", "b"])
+        #expect(Favorites.toggled("a", in: ["a", "b"]) == ["b"])
     }
 
     @Test func onlyWhatOrcaLists() {
-        #expect(DestinationList.make(directory: nil, query: "").isEmpty)
+        #expect(DestinationList.make(directory: nil, query: "", favorites: ["bot:Release Helper"]).isEmpty)
         let one = OrcaDirectory(bots: [.bot("Release Helper")], chats: [])
         #expect(DestinationList.make(directory: one, query: "").bots == [.bot("Release Helper")])
     }
 
     @Test func emptyQueryShowsAll() {
         let list = DestinationList.make(directory: directory, query: "  ")
-        #expect(list.bots.count == 1 && list.projectLeads.count == 1 && list.others.count == 2)
+        #expect(list.bots.count == 1 && list.agents.flatMap(\.chats).count == 3)
         #expect(!list.isEmpty)
     }
 
     @Test func searchIsCaseAndDiacriticInsensitive() {
-        #expect(DestinationList.make(directory: directory, query: "muller").others.map(\.label) == ["Frau Müller"])
-        #expect(DestinationList.make(directory: directory, query: "BUILDEROS").others.map(\.label) == ["Fix login timeout"])
-        #expect(DestinationList.make(directory: directory, query: "CLAUDE").projectLeads.count == 1)
+        func chats(_ q: String) -> [String] { DestinationList.make(directory: directory, query: q).agents.flatMap(\.chats).map(\.label) }
+        #expect(chats("muller") == ["Frau Müller"])
+        #expect(chats("BUILDEROS") == ["Fix login timeout"])
+        #expect(chats("CLAUDE") == ["Project Lead · Acme Portal"])
     }
 
     @Test func searchMatchesWorkspaceInDetail() {
         let list = DestinationList.make(directory: directory, query: "globex")
-        #expect(list.others.map(\.label) == ["Fix login timeout"])
-        #expect(list.bots.isEmpty && list.projectLeads.isEmpty)
+        #expect(list.agents.flatMap(\.chats).map(\.label) == ["Fix login timeout"])
+        #expect(list.bots.isEmpty && list.favorites.isEmpty)
     }
 
     @Test func searchWithNoHitsIsEmpty() {

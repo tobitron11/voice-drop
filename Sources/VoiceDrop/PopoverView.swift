@@ -246,24 +246,36 @@ struct PopoverView: View {
 
     // MARK: Senden an
 
+    private func menuTitle(_ d: Destination) -> String {
+        d.kind == .bot ? "bot:" + d.label : d.label
+    }
+
     private var destinationRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             Menu {
                 let list = model.destinations
                 let current = model.currentDestination
-                let known = Set((list.bots + list.projectLeads).map(\.address))
-                ForEach(list.bots, id: \.address) { bot in
-                    checked("bot:" + bot.label, bot.address == current?.address) { model.actions.chooseDestination(bot) }
+                let known = Set((list.favorites + list.bots).map(\.address))
+                if !list.favorites.isEmpty {
+                    Section(L10n.t("Favoriten")) {
+                        ForEach(list.favorites, id: \.address) { item in
+                            checked(menuTitle(item), item.address == current?.address) { model.actions.chooseDestination(item) }
+                        }
+                    }
                 }
-                let unlisted = current.flatMap { known.contains($0.address) ? nil : $0 }
-                if !list.bots.isEmpty, !list.projectLeads.isEmpty || unlisted != nil { Divider() }
-                ForEach(list.projectLeads, id: \.address) { lead in
-                    checked(lead.label, lead.address == current?.address) { model.actions.chooseDestination(lead) }
+                if !list.bots.isEmpty {
+                    Section(L10n.t("Bots")) {
+                        ForEach(list.bots, id: \.address) { bot in
+                            checked(menuTitle(bot), bot.address == current?.address) { model.actions.chooseDestination(bot) }
+                        }
+                    }
                 }
-                if let unlisted {
-                    checked(unlisted.label, true) { model.actions.chooseDestination(unlisted) }
+                // The chosen chat still shows as the current choice when it is neither.
+                if let current, !known.contains(current.address) {
+                    if !known.isEmpty { Divider() }
+                    checked(current.label, true) { model.actions.chooseDestination(current) }
                 }
-                if !known.isEmpty || unlisted != nil { Divider() }
+                if !known.isEmpty || current != nil { Divider() }
                 Button(L10n.t("Weitere…")) { model.actions.openSettings(.destinations) }
             } label: {
                 row(color: Color(red: 0x2F / 255, green: 0x9B / 255, blue: 0xFF / 255), symbol: "paperplane.fill",

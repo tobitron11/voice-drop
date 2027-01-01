@@ -20,11 +20,6 @@ import Testing
         #expect(chats.last?.detail == "acme · working")
     }
 
-    @Test func projectLeadsAreFilteredAndSortedByTitle() throws {
-        let dir = OrcaDirectory(bots: [], chats: try OrcaDirectory.parseChats(OrcaFixtures.agentData))
-        #expect(dir.projectLeads.map(\.label) == ["Project Lead · Acme Portal", "Project Lead · Globex Billing"])
-    }
-
     @Test func notOKAndGarbageAreErrors() {
         #expect(throws: OrcaDirectory.ParseError.notOK) { try OrcaDirectory.parseBots(Data(OrcaFixtures.notOK.utf8)) }
         #expect(throws: OrcaDirectory.ParseError.notJSON) { try OrcaDirectory.parseChats(Data("Orca läuft nicht".utf8)) }
@@ -154,7 +149,7 @@ import Testing
         let result = await fetch(path)
         let directory = try result.get()
         #expect(directory.bots.count == 2)
-        #expect(directory.projectLeads.count == 2)
+        #expect(directory.chats.contains { $0.label == "Project Lead · Acme Portal" })
     }
 
     @Test func missingCLIIsUnreachable() async {

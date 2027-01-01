@@ -10,7 +10,7 @@
 
 ---
 
-Voice Drop is an extension for Orca users that adds voice input to the whole Mac. Orca's own voice input works only while Orca is in front, and general dictation tools type into whichever window has the focus. With Voice Drop you choose the receiver ahead of time (a bot, a Project Lead or any chat) and then talk to it from any app, without switching windows. Speech is recognized on your Mac, and the text is sent to that receiver automatically. It shows up in the chat as if you had typed it.
+Voice Drop is an extension for Orca users that adds voice input to the whole Mac. Orca's own voice input works only while Orca is in front, and general dictation tools type into whichever window has the focus. With Voice Drop you choose the receiver ahead of time (any bot or agent chat) and then talk to it from any app, without switching windows. Speech is recognized on your Mac, and the text is sent to that receiver automatically. It shows up in the chat as if you had typed it.
 
 Voice Drop sits in the menu bar and needs Orca to send; it has no chat of its own.
 
@@ -24,7 +24,7 @@ One hotkey (default **Control+Option+Space**) does both.
 
 ## What's in it
 
-- **Pick the receiver once.** Bots and Project Leads are one click away in the menu bar and the panel; the settings window lists every titled chat with a search field. There is no default receiver: until you pick one, nothing is sent and Quick Mode leaves the text on the clipboard. If the chosen chat disappears, Voice Drop stops sending and asks you to pick a new one.
+- **Pick the receiver once.** Star the bots and chats you talk to most. Your favorites and Orca's bots are one click away in the menu bar and the panel; the settings window lists every titled chat, grouped by agent (Claude, Codex, Pi and so on), with a search field. There is no default receiver: until you pick one, nothing is sent and Quick Mode leaves the text on the clipboard. If the chosen chat disappears, Voice Drop stops sending and asks you to pick a new one.
 - **Shows what it needs from Orca.** The settings list whether Orca is installed and running and which speech models it has, each with a button to download, start or open Orca.
 - **On-device speech only.** Apple's recognizer in on-device mode, or the speech models you already installed for Orca (for example Parakeet TDT v3), run locally with transcribe.cpp (they need Orca's Silero VAD model next to them). If a local model can't load, Voice Drop switches to Apple's on-device recognizer; it never falls back to a cloud service.
 - **Screenshots in one click.** The camera button in the panel lets you drag over a screen area and attaches the image. macOS asks for Screen Recording the first time.

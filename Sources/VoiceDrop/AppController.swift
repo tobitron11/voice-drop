@@ -100,7 +100,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         queryObserver = model.$destinationQuery.dropFirst().sink { [weak self] query in
             guard let self else { return }
             // `$destinationQuery` fires before the value is set: use the argument.
-            self.model.destinations = DestinationList.make(directory: self.directory, query: query)
+            self.model.destinations = DestinationList.make(directory: self.directory, query: query, favorites: self.favorites)
         }
         // Leaving the Allgemein page ends a hotkey recording there.
         pageObserver = model.$page.dropFirst().sink { [weak self] page in
@@ -666,6 +666,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func makeActions() -> AppActions {
         AppActions(
             chooseDestination: { [weak self] in self?.store($0) },
+            toggleFavorite: { [weak self] in self?.toggleFavorite($0) },
             chooseEngine: { [weak self] in self?.applyEngine($0) },
             chooseLanguage: { [weak self] in self?.applyLanguage($0) },
             chooseMicrophone: { [weak self] uid in self?.applyMicrophone(uid: uid) },
@@ -749,7 +750,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// True when the two lists would look different (titles, details, badges, order).
     private static func shownDifferently(_ a: DestinationList, _ b: DestinationList) -> Bool {
         func key(_ list: [Destination]) -> [[String?]] { list.map(shownKey) }
-        return key(a.bots) != key(b.bots) || key(a.projectLeads) != key(b.projectLeads) || key(a.others) != key(b.others)
+        func groups(_ list: DestinationList) -> [[[String?]]] { list.agents.map { [[$0.agent?.label]] + key($0.chats) } }
+        return key(a.favorites) != key(b.favorites) || key(a.bots) != key(b.bots) || groups(a) != groups(b)
     }
 
     /// Everything about a destination the UI shows.
@@ -795,7 +797,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         let resolution = currentResolution()
         // Destination equality ignores detail, agent and repo; what is shown does not.
-        let list = DestinationList.make(directory: directory, query: model.destinationQuery)
+        let list = DestinationList.make(directory: directory, query: model.destinationQuery, favorites: favorites)
         if Self.shownDifferently(model.destinations, list) { model.destinations = list }
         if model.currentDestination.map(Self.shownKey) != resolution.destination.map(Self.shownKey) {
             model.currentDestination = resolution.destination
@@ -931,25 +933,22 @@ final class AppController: NSObject, NSApplicationDelegate {
             if let notice = Self.destinationNotice(resolution) { menu.addItem(info(notice)) }
         }
 
-        let bots = directory?.bots ?? []
-        for bot in bots {
-            let title = "bot:\(bot.label)" + (bot.detail.map { " (\($0))" } ?? "")
-            menu.addItem(destinationItem(bot, title: title, checked: bot.address == current?.address))
+        // Favorites, then the bots; every other chat is one step away in "Weitere…".
+        let list = DestinationList.make(directory: directory, query: "", favorites: favorites)
+        let sections = [(L10n.t("Favoriten"), list.favorites), (L10n.t("Bots"), list.bots)].filter { !$0.1.isEmpty }
+        for (title, items) in sections {
+            menu.addItem(NSMenuItem.sectionHeader(title: title))
+            for item in items {
+                menu.addItem(destinationItem(item, title: Self.menuTitle(item), checked: item.address == current?.address))
+            }
         }
-
-        let leads = directory?.projectLeads ?? []
-        let known = Set(bots.map(\.address) + leads.map(\.address))
-        let unlisted = current.flatMap { known.contains($0.address) ? nil : $0 }
-        if !bots.isEmpty, !leads.isEmpty || unlisted != nil { menu.addItem(.separator()) }
-        for lead in leads {
-            menu.addItem(destinationItem(lead, title: lead.label, checked: lead.address == current?.address))
+        // The chosen chat still shows as the current choice when it is neither.
+        let known = Set((list.favorites + list.bots).map(\.address))
+        if let current, !known.contains(current.address) {
+            if !sections.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(destinationItem(current, title: current.label, checked: true))
         }
-        // A chosen chat that isn't a Project Lead (or isn't loaded) still shows as the current choice.
-        if let unlisted {
-            menu.addItem(destinationItem(unlisted, title: unlisted.label, checked: true))
-        }
-
-        if !bots.isEmpty || !leads.isEmpty || unlisted != nil { menu.addItem(.separator()) }
+        if !sections.isEmpty || current != nil { menu.addItem(.separator()) }
         let other = NSMenuItem(title: L10n.t("Weitere…"), action: #selector(showMoreChats(_:)), keyEquivalent: "")
         other.target = self
         menu.addItem(other)
@@ -966,6 +965,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func chooseDestination(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? DestinationBox else { return }
         store(box.destination)
+    }
+
+    private var favorites: [String] { Favorites.stored(defaults.array(forKey: Favorites.key)) }
+
+    private func toggleFavorite(_ destination: Destination) {
+        defaults.set(Favorites.toggled(destination.address, in: favorites), forKey: Favorites.key)
+        refreshModel()
+    }
+
+    /// A bot shows as `bot:<name> (detail)`, a chat by its title.
+    private static func menuTitle(_ d: Destination) -> String {
+        d.kind == .bot ? "bot:\(d.label)" + (d.detail.map { " (\($0))" } ?? "") : d.label
     }
 
     private func store(_ destination: Destination) {

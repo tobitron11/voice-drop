@@ -255,3 +255,8 @@
 "Empfänger gibt es nicht mehr" = "That destination is gone";
 "„%@“ gibt es nicht mehr. Bitte einen neuen Empfänger wählen." = "“%@” is gone. Please choose a new destination.";
 "Noch kein Empfänger gewählt. Sprachnotizen werden erst gesendet, wenn du einen wählst." = "No destination chosen yet. Voice notes are sent once you pick one.";
+"Favoriten" = "Favorites";
+"Bots" = "Bots";
+"%@-Chats" = "%@ chats";
+"Aus Favoriten entfernen" = "Remove from favorites";
+"Zu Favoriten hinzufügen" = "Add to favorites";

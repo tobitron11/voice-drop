@@ -83,8 +83,6 @@ public enum DestinationBadge: Equatable, Sendable {
 
 /// What Orca reports: the bots, and every chat with a title.
 public struct OrcaDirectory: Equatable, Sendable {
-    public static let projectLeadPrefix = "Project Lead · "
-
     public let bots: [Destination]
     /// All chats with a title and a session id, newest first.
     public let chats: [Destination]
@@ -92,12 +90,6 @@ public struct OrcaDirectory: Equatable, Sendable {
     public init(bots: [Destination], chats: [Destination]) {
         self.bots = bots
         self.chats = chats
-    }
-
-    /// Chats titled "Project Lead · …", sorted by title.
-    public var projectLeads: [Destination] {
-        chats.filter { $0.label.hasPrefix(Self.projectLeadPrefix) }
-            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
     /// The current version of a destination (fresh label), if it still exists.

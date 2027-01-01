@@ -61,6 +61,8 @@ struct PermissionRow: Identifiable, Equatable {
 /// of `AppController` that writes the same `defaults` key as before.
 struct AppActions {
     var chooseDestination: (Destination) -> Void
+    /// Star or unstar a destination; favorites come first in every picker.
+    var toggleFavorite: (Destination) -> Void
     var chooseEngine: (EngineChoice) -> Void
     var chooseLanguage: (SpeechLanguage) -> Void
     var chooseMicrophone: (String?) -> Void
@@ -90,7 +92,7 @@ struct AppActions {
 
     /// Does nothing. For rendering views without an app behind them.
     static func inert() -> AppActions { AppActions(
-        chooseDestination: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
+        chooseDestination: { _ in }, toggleFavorite: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
         chooseMicrophone: { _ in }, setPushToTalk: { _ in }, setTransparency: { _ in },
         setChimeEnabled: { _ in }, setChimeSound: { _, _ in }, setChimeVolume: { _ in }, previewChime: { _ in },
         setIconShown: { _ in }, setDebugSpeech: { _ in }, setAppLanguage: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
