@@ -350,11 +350,8 @@ private final class LocalRequest: SpeechRequest, @unchecked Sendable {
             let lo = max(0, phrase.startSample - base)
             let hi = min(pcm.count, phrase.endSample - base)
             guard hi > lo else { continue }
-            var options = RunOptions()
-            // No hint (automatic, or a language the model doesn't list): it detects the language.
-            if let code = language.modelHint, loaded.languages.contains(code) {
-                options.language = code
-            }
+            let options = RunOptions()
+            // Never a language hint: a local model detects the language itself.
             let text = try loaded.session.run(Array(pcm[lo..<hi]), options: options)
                 .text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, !isCancelled else { continue }

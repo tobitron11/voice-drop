@@ -88,9 +88,9 @@ Sending is `orca agent send --id=orca_session_id:<chat> --text=<text> --json`, t
 
 **Einstellungen…** (in the popover, ⌘,) opens a window with a sidebar. Every control writes the same `defaults` keys as before:
 
-- **Allgemein**: the hotkey (**Ändern…**), the menu bar icon (`showMenuBarIcon`), and the two permissions with a button when one is missing. Speech recognition is only needed for Apple's recognizer.
+- **Allgemein**: the hotkey (**Ändern…**), the menu bar icon (`showMenuBarIcon`), **Beim Anmelden starten** (open at login, through macOS's login item; if macOS wants your approval, a note with a button opens System Settings > Login Items), and the permissions with a button when one is missing. Speech recognition is only listed while Apple's recognizer is in use.
 - **Aufnahme**: the microphone (`inputDeviceUID`), what the panel does on open (**Sofort aufnehmen** / **Halten zum Sprechen**, `micPushToTalk`, the same as the lock in the panel; a change applies to the next panel), and a note that Esc cancels in Quick Mode.
-- **Erkennung**: the speech engine with a status per engine (Live, Bereit, Geladen, Nicht geladen) and the language (`speechEngine`, `language`).
+- **Erkennung**: the speech engine with a status per engine (Live, Bereit, Geladen, Nicht geladen) and the language (`speechEngine`, `language`). The language card only shows while Apple's recognizer is in use; local models detect the language themselves and never get a hint.
 - **Senden an**: Orca's status with **Neu prüfen**, a search field (title, workspace and repo; case and accents don't matter), and every destination grouped as Bots, Project Leads and Weitere Chats (`destination`, `destinationLabel`).
 - **Darstellung**: how see-through the panel is (0–70 %, `panelTransparency`) with a live preview.
 - **Über**: version, privacy, the bundled licenses, the error log, and **Sprachprotokoll (Fehlersuche)** (`debugSpeech`): writes what the recognizer reports and what Voice Drop made of it to `~/Library/Logs/VoiceDrop-speech.log` (mode 600). It contains what you said; it stays on this Mac.
@@ -143,7 +143,7 @@ open ~/Applications/Voice\ Drop.app
 
 If Voice Drop is already running, quit it (popover → **Beenden**) before you open the new build.
 
-To start it at login: System Settings > General > Login Items > Open at Login > `+` > Voice Drop. `make install` prints the same steps and a one-line `osascript` alternative.
+To start it at login, turn on **Einstellungen… → Allgemein → Beim Anmelden starten**. If you'd rather do it by hand: System Settings > General > Login Items > Open at Login > `+` > Voice Drop. `make install` prints the same steps and a one-line `osascript` alternative.
 
 ## First run
 
