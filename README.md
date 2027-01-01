@@ -8,6 +8,18 @@
   Global voice input for <a href="https://github.com/stablyai/orca">Orca</a>. Hold a hotkey in any app, speak, let go, and your words go to the agent or bot you picked.
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/Apple%20silicon-only-black" alt="Apple silicon">
+  <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
+  <a href="#install"><img src="https://img.shields.io/badge/brew-tobitron11%2Ftap-FBB040?logo=homebrew&logoColor=white" alt="Homebrew tap"></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/hero.png" alt="Hold Control+Option+Space in any app and speak; a pill under the menu bar shows a live waveform. Let go and the text goes to the Orca agent or bot you picked. Tap the key instead for a panel where you can fix a word, attach a screenshot and press Enter.">
+</p>
+
 ---
 
 Voice Drop is an extension for Orca users that adds voice input to the whole Mac. Orca's own voice input works only while Orca is in front, and general dictation tools type into whichever window has the focus. With Voice Drop you choose the receiver ahead of time (any bot or agent chat) and then talk to it from any app, without switching windows. Speech is recognized on your Mac, and the text is sent to that receiver automatically. It shows up in the chat as if you had typed it.
