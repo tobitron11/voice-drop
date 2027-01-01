@@ -152,7 +152,8 @@ struct PopoverView: View {
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 8).fill(VDStyle.swiftUIControl))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HoverButtonStyle())
+            .help(L10n.t("Orca erneut abfragen"))
         }
         .foregroundColor(VDStyle.swiftUIWarning)
         .padding(.horizontal, 10)
@@ -214,6 +215,7 @@ struct PopoverView: View {
         .background(RoundedRectangle(cornerRadius: VDStyle.rowRadius).fill(VDStyle.swiftUICard))
         .overlay(RoundedRectangle(cornerRadius: VDStyle.rowRadius).stroke(VDStyle.swiftUILine, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: VDStyle.rowRadius))
+        .hoverHighlight(radius: VDStyle.rowRadius)
     }
 
     private var chevron: some View {
@@ -259,6 +261,7 @@ struct PopoverView: View {
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .buttonStyle(.plain)
+            .help(L10n.t("Wohin Sprachnotizen gehen, wählen"))
             if let notice = model.destinationNotice {
                 Text(notice)
                     .font(.system(size: 11))
@@ -277,15 +280,18 @@ struct PopoverView: View {
             ForEach(model.engineRows) { engine in
                 checked(engine.title, engine.selected) { model.actions.chooseEngine(engine.choice) }
             }
-            Divider()
-            ForEach(SpeechLanguage.allCases, id: \.rawValue) { language in
-                let title = !model.appleInUse || model.onDeviceLanguages.contains(language) ? language.menuTitle : L10n.t("%@ – kein Modell auf dem Gerät", language.menuTitle)
-                checked(title, language == model.language) { model.actions.chooseLanguage(language) }
+            // The language only matters for Apple's recognizer.
+            if model.appleInUse {
+                Divider()
+                ForEach(SpeechLanguage.allCases, id: \.rawValue) { language in
+                    let title = model.onDeviceLanguages.contains(language) ? language.menuTitle : L10n.t("%@ – kein Modell auf dem Gerät", language.menuTitle)
+                    checked(title, language == model.language) { model.actions.chooseLanguage(language) }
+                }
             }
         } label: {
             row(color: Color(red: 0x6B / 255, green: 0x72 / 255, blue: 0xFF / 255), symbol: "waveform",
                 title: model.engineNote != nil ? "Apple" : (selected?.title ?? "Apple"),
-                detail: model.engineNote != nil ? L10n.t("Erkennung") : L10n.t("Erkennung · %@", model.language.shortTitle)) {
+                detail: model.engineNote != nil || !model.appleInUse ? L10n.t("Erkennung") : L10n.t("Erkennung · %@", model.language.shortTitle)) {
                 if model.engineNote != nil {
                     StatusPill(text: L10n.t("Apple wird benutzt"), tone: .warning)
                 } else if let pill = selected?.pill {
@@ -296,6 +302,7 @@ struct PopoverView: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
+        .help(L10n.t("Spracherkennung wählen"))
     }
 
     // MARK: Mikrofon
@@ -317,19 +324,20 @@ struct PopoverView: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
+        .help(L10n.t("Mikrofon wählen"))
     }
 
     // MARK: Footer
 
     private var footer: some View {
         HStack(spacing: 8) {
-            footerButton(L10n.t("Einstellungen…")) { model.actions.openSettings(nil) }
-            footerButton(L10n.t("Beenden"), action: model.actions.quit)
+            footerButton(L10n.t("Einstellungen…"), help: L10n.t("Einstellungen öffnen")) { model.actions.openSettings(nil) }
+            footerButton(L10n.t("Beenden"), help: L10n.t("Voice Drop beenden"), action: model.actions.quit)
         }
         .padding(.top, 10)
     }
 
-    private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func footerButton(_ title: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12))
@@ -338,6 +346,7 @@ struct PopoverView: View {
                 .padding(.vertical, 7)
                 .background(RoundedRectangle(cornerRadius: 8).fill(VDStyle.swiftUIControl))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle())
+        .help(help)
     }
 }

@@ -76,6 +76,8 @@ struct AppActions {
     var permission: (PermissionRow.Kind) -> Void
     var revealLicenses: () -> Void
     var revealErrorLog: () -> Void
+    var setOpenAtLogin: (Bool) -> Void
+    var openLoginItemsSettings: () -> Void
     var quit: () -> Void
 
     /// Does nothing. For rendering views without an app behind them.
@@ -83,7 +85,8 @@ struct AppActions {
         chooseDestination: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
         chooseMicrophone: { _ in }, setPushToTalk: { _ in }, setTransparency: { _ in },
         setIconShown: { _ in }, setDebugSpeech: { _ in }, setAppLanguage: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
-        openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {}, quit: {}) }
+        openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {},
+        setOpenAtLogin: { _ in }, openLoginItemsSettings: {}, quit: {}) }
 }
 
 /// Everything the popover and the settings window show. `AppController` keeps
@@ -114,6 +117,10 @@ final class AppModel: ObservableObject {
     @Published var pushToTalk = false
     @Published var transparency = 0.0
     @Published var iconShown = true
+    /// Voice Drop is registered as a login item (also while macOS waits for approval).
+    @Published var openAtLogin = false
+    /// Registered, but the user still has to allow it under Login Items.
+    @Published var loginItemNeedsApproval = false
     @Published var permissions: [PermissionRow] = []
     @Published var debugSpeech = false
     @Published var page = SettingsPage.general
