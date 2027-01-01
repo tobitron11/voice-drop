@@ -119,11 +119,16 @@ private struct Radio: View {
 private struct QuietButton: View {
     let title: String
     let help: String
+    /// An SF Symbol in front of the title.
+    var symbol: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            HStack(spacing: 6) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .medium)) }
+                Text(title)
+            }
                 .font(.system(size: 12))
                 .foregroundColor(VDStyle.swiftUIText)
                 .padding(.horizontal, 12)
@@ -769,7 +774,7 @@ struct AboutPage: View {
             }
             Card(title: L10n.t("Unterstützen")) {
                 Line(title: L10n.t("Gefällt dir Voice Drop?"), detail: L10n.t("Spendier mir einen Kaffee"), divider: false) {
-                    QuietButton(title: "Buy Me a Coffee", help: L10n.t("buymeacoffee.com im Browser öffnen")) { model.actions.openLink(.buyMeACoffee) }
+                    QuietButton(title: "Buy Me a Coffee", help: L10n.t("buymeacoffee.com im Browser öffnen"), symbol: "cup.and.saucer.fill") { model.actions.openLink(.buyMeACoffee) }
                 }
                 Line(title: "Tobias Plewka", detail: L10n.t("Fragen, Ideen, Feedback")) {
                     QuietButton(title: "LinkedIn", help: L10n.t("LinkedIn-Profil im Browser öffnen")) { model.actions.openLink(.linkedIn) }
