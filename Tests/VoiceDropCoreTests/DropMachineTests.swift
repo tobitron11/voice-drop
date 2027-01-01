@@ -12,11 +12,11 @@ import Testing
         var m = DropMachine()
         #expect(m.handle(.pressed(at: 10)) == [.confirmHold(after: 0.3, since: 10), .startRecording])
         #expect(m.hudKind == nil)  // not yet: it may still turn out to be a tap
-        m.handle(.holdElapsed(since: 10))
+        #expect(m.handle(.holdElapsed(since: 10)) == [.chime(.start)])
         #expect(m.hudKind == .listening)
         #expect(PillPresentation(kind: m.hudKind, escAvailable: true)?.showsWaveform == true)
 
-        #expect(m.handle(.released(at: 12)) == [.finishRecording])
+        #expect(m.handle(.released(at: 12)) == [.finishRecording, .chime(.end)])
         #expect(m.state == .transcribing(holdSeconds: 2))
         #expect(m.hudKind == .transcribing)
         #expect(PillPresentation(kind: m.hudKind, escAvailable: true)?.showsWaveform == false)
@@ -183,9 +183,9 @@ import Testing
         var m = DropMachine()
         m.handle(.pressed(at: 7))
         #expect(m.hudKind == nil)
-        #expect(m.handle(.holdElapsed(since: 7)) == [])
+        #expect(m.handle(.holdElapsed(since: 7)) == [.chime(.start)])
         #expect(m.hudKind == .listening)
-        #expect(m.handle(.released(at: 9)) == [.finishRecording])
+        #expect(m.handle(.released(at: 9)) == [.finishRecording, .chime(.end)])
         #expect(m.hudKind == .transcribing)
     }
 
@@ -218,6 +218,37 @@ import Testing
         m.handle(.feedbackExpired(token: 1))
         m.handle(.pressed(at: 10))
         #expect(m.hudKind == nil)
+    }
+
+    // MARK: Tones
+
+    @Test func aTapPlaysNoTone() {
+        var m = DropMachine()
+        #expect(!m.handle(.pressed(at: 5)).contains(.chime(.start)))
+        #expect(m.handle(.released(at: 5.1)) == [.cancelRecording, .openNormalMode])
+        #expect(m.handle(.holdElapsed(since: 5)) == [])
+    }
+
+    @Test func aReleaseBeforeTheTimerFiredPlaysNoEndTone() {
+        // No start tone was heard, so no end tone either.
+        var m = DropMachine()
+        m.handle(.pressed(at: 5))
+        #expect(m.handle(.released(at: 5.31)) == [.finishRecording])
+    }
+
+    @Test func theStartToneFiresOnce() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 5))
+        #expect(m.handle(.holdElapsed(since: 5)) == [.chime(.start)])
+        #expect(m.handle(.holdElapsed(since: 5)) == [])
+    }
+
+    @Test func cancelPlaysNoEndTone() {
+        var m = DropMachine()
+        m.handle(.pressed(at: 1))
+        m.handle(.holdElapsed(since: 1))
+        #expect(!m.handle(.cancelRequested).contains(.chime(.end)))
+        #expect(m.handle(.released(at: 3)) == [])
     }
 
     // MARK: Cancelling a Quick Mode drop

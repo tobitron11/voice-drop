@@ -206,3 +206,13 @@
 "Bildschirmaufnahme in den Systemeinstellungen erlauben" = "Allow screen recording in System Settings";
 "Screenshot nicht möglich." = "Screenshot not possible.";
 "Wartet auf deine Erlaubnis in den Systemeinstellungen" = "Waiting for your approval in System Settings";
+"Mikrofon, Panel und Quick Mode." = "Microphone, panel and Quick Mode.";
+"Töne" = "Sounds";
+"Ein kurzer Ton, wenn die Aufnahme startet und endet" = "A short sound when recording starts and ends";
+"Töne beim Start und Ende der Aufnahme" = "Sounds when recording starts and ends";
+"Beim Start" = "At start";
+"Beim Ende" = "At end";
+"Lautstärke" = "Volume";
+"Lautstärke der Töne" = "Volume of the sounds";
+"Ton wählen" = "Choose a sound";
+"Ton anhören" = "Play the sound";

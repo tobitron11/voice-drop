@@ -67,6 +67,13 @@ public struct DropMachine: Equatable, Sendable {
         case panelHotkey(down: Bool)
         /// Send `.holdElapsed(since:)` after `after` seconds.
         case confirmHold(after: Double, since: Double)
+        /// Play the Quick Mode tone (if the user has tones on).
+        case chime(Chime)
+    }
+
+    /// The two Quick Mode tones: when the pill starts listening, and when you let go.
+    public enum Chime: Equatable, Sendable {
+        case start, end
     }
 
     /// Wraps the transcript so it never ends up in a log by accident through
@@ -112,15 +119,19 @@ public struct DropMachine: Equatable, Sendable {
             return [.cancelRecording] + show(.cancelled)
 
         case (.listening(let since), .holdElapsed(let pressed)):
-            if since == pressed { holdConfirmed = true }
-            return []
+            // The start tone plays with the pill, so a tap (Normal Mode) stays silent.
+            guard since == pressed, !holdConfirmed else { return [] }
+            holdConfirmed = true
+            return [.chime(.start)]
 
         case (.listening(let since), .released(let t)):
             pressedAt = nil
             let hold = t - since
             if SendPolicy.isLongEnough(hold) {
                 state = .transcribing(holdSeconds: hold)
-                return [.finishRecording]
+                // The end tone only answers a start tone. Recording stops first,
+                // so the tone is not in the audio.
+                return holdConfirmed ? [.finishRecording, .chime(.end)] : [.finishRecording]
             }
             state = .normalMode
             return [.cancelRecording, .openNormalMode]
