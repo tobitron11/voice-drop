@@ -124,7 +124,7 @@
 "Transparenz des Panels" = "Panel transparency";
 "Bitte morgen den Termin bestätigen…" = "Please confirm tomorrow’s appointment…";
 "Über Voice Drop" = "About Voice Drop";
-"Version %@ · Sprachnotizen für deine Orca-Agenten." = "Version %@ · Voice notes for your Orca agents.";
+"Version %@ · Globale Spracheingabe für Orca." = "Version %@ · Global voice input for Orca.";
 "Datenschutz" = "Privacy";
 "Erkennung nur auf diesem Mac. Kein Netz, keine Telemetrie." = "Recognition only on this Mac. No network, no telemetry.";
 "Lizenzen" = "Licenses";

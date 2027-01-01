@@ -770,7 +770,7 @@ struct AboutPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: L10n.t("Über Voice Drop"), intro: L10n.t("Version %@ · Sprachnotizen für deine Orca-Agenten.", version))
+            PageHeader(title: L10n.t("Über Voice Drop"), intro: L10n.t("Version %@ · Globale Spracheingabe für Orca.", version))
             Card {
                 Line(title: L10n.t("Datenschutz"), detail: L10n.t("Erkennung nur auf diesem Mac. Kein Netz, keine Telemetrie."), divider: false) { EmptyView() }
                 Line(title: L10n.t("Lizenzen"), detail: "transcribe.cpp, ggml (MIT) · miniz · Silero VAD") {
