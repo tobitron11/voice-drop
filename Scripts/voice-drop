@@ -20,9 +20,13 @@ has_identity() { security find-identity -p codesigning 2>/dev/null | grep -q "\"
 
 # Homebrew builds are signed ad hoc, which macOS treats as a new app after every
 # upgrade. With the local identity the signature stays the same, and so do the permissions.
+# Without the identity it signs ad hoc again, which also repairs the seal Homebrew
+# breaks when it rewrites the dylibs.
 resign() {
-  for lib in "$DEST"/Contents/Frameworks/*.dylib; do codesign --force --sign "$SIGN_NAME" "$lib"; done
-  codesign --force --sign "$SIGN_NAME" "$DEST"
+  ID=-
+  if has_identity; then ID="$SIGN_NAME"; fi
+  for lib in "$DEST"/Contents/Frameworks/*.dylib; do codesign --force --sign "$ID" "$lib"; done
+  codesign --force --sign "$ID" "$DEST"
   codesign --verify --strict "$DEST"
 }
 
@@ -39,11 +43,8 @@ case "${1:-}" in
     quit_running
     rm -rf "$DEST"
     cp -R "$SRC" "$DEST"
-    if has_identity; then
-      resign
-    else
-      echo "Tip: run 'voice-drop signing-cert' once, so macOS keeps the permissions after upgrades."
-    fi
+    resign
+    has_identity || echo "Tip: run 'voice-drop signing-cert' once, so macOS keeps the permissions after upgrades."
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" || true
     open "$DEST"
     echo "Installed and started $DEST"
