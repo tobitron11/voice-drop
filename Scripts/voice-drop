@@ -12,7 +12,9 @@ while [ -L "$SELF" ]; do
   case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
 done
 PREFIX="$(cd "$(dirname "$SELF")/.." && pwd)"
-SRC="$PREFIX/Voice Drop.app"
+# The app ships as a zip: Homebrew rewrites every Mach-O file in a keg after the
+# build (breaking the signature), but leaves archives alone.
+SRC="$PREFIX/libexec/Voice Drop.zip"
 DEST="/Applications/Voice Drop.app"
 SIGN_NAME="Voice Drop Local Signing"
 
@@ -20,8 +22,7 @@ has_identity() { security find-identity -p codesigning 2>/dev/null | grep -q "\"
 
 # Homebrew builds are signed ad hoc, which macOS treats as a new app after every
 # upgrade. With the local identity the signature stays the same, and so do the permissions.
-# Without the identity it signs ad hoc again, which also repairs the seal Homebrew
-# breaks when it rewrites the dylibs.
+# Without the identity it stays ad hoc, as built.
 resign() {
   ID=-
   if has_identity; then ID="$SIGN_NAME"; fi
@@ -39,10 +40,10 @@ quit_running() {
 
 case "${1:-}" in
   install)
-    [ -d "$SRC" ] || { echo "No app at $SRC. Reinstall with: brew reinstall voice-drop" >&2; exit 1; }
+    [ -f "$SRC" ] || { echo "No app at $SRC. Reinstall with: brew reinstall voice-drop" >&2; exit 1; }
     quit_running
     rm -rf "$DEST"
-    cp -R "$SRC" "$DEST"
+    ditto -x -k "$SRC" /Applications
     resign
     has_identity || echo "Tip: run 'voice-drop signing-cert' once, so macOS keeps the permissions after upgrades."
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" || true
