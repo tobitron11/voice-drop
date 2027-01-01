@@ -104,6 +104,10 @@ The code is Swift 6 with SwiftPM, AppKit and hosted SwiftUI. `Sources/VoiceDropC
 
 The [guide](docs/guide.md) covers every control, setting and `defaults` key, how sending works, the speech engines and troubleshooting.
 
+## Inspiration
+
+Voice Drop started from watching [OpenBar](https://github.com/wrr-studio/OpenBar) by wrr-studio, which keeps an eye on many coding agents from the menu bar and lets you answer them from there. OpenBar does much more than I need day to day, so I built just the one piece I kept wishing for: global voice input into Orca. Voice Drop shares no code with OpenBar.
+
 ## Author
 
 Made by Tobias Plewka. Say hello on [LinkedIn](https://www.linkedin.com/in/tobias-plewka).
