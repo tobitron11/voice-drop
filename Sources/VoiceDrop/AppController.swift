@@ -238,6 +238,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             openNormalMode()
         case .panelHotkey(let down):
             normalMode?.hotkey(down: down)
+        case .chime(let chime):
+            playChime(chime)
         case .confirmHold(let seconds, let since):
             // Counted from the press, not from now.
             let remaining = max(0, since + seconds - ProcessInfo.processInfo.systemUptime)
@@ -245,6 +247,33 @@ final class AppController: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { self?.dispatch(.holdElapsed(since: since)) }
             }
         }
+    }
+
+    // MARK: Tones
+
+    private let chimes = ChimePlayer()
+    /// The start tone of the current drop really played, so the end tone may answer it
+    /// (not when tones were turned on mid-drop, or the start sound failed).
+    private var startChimePlayed = false
+
+    private func playChime(_ chime: DropMachine.Chime) {
+        let enabled = ChimeSettings.isEnabled(stored: defaults.object(forKey: ChimeSettings.enabledKey))
+        switch chime {
+        case .start:
+            startChimePlayed = enabled && playChimeSound(.start)
+        case .end:
+            if startChimePlayed, enabled { playChimeSound(.end) }
+            startChimePlayed = false
+        }
+    }
+
+    /// Plays a tone regardless of the on/off setting (the settings' preview). False if it could not play.
+    @discardableResult
+    private func playChimeSound(_ chime: DropMachine.Chime) -> Bool {
+        let name = chime == .start
+            ? ChimeSettings.startSound(stored: defaults.object(forKey: ChimeSettings.startSoundKey))
+            : ChimeSettings.endSound(stored: defaults.object(forKey: ChimeSettings.endSoundKey))
+        return chimes.play(name, volume: ChimeSettings.volume(stored: defaults.object(forKey: ChimeSettings.volumeKey)))
     }
 
     // MARK: Normal Mode
@@ -590,6 +619,23 @@ final class AppController: NSObject, NSApplicationDelegate {
                 // Only this value changed; a full refresh on every drag step is wasted work.
                 if self.model.transparency != clamped { self.model.transparency = clamped }
             },
+            setChimeEnabled: { [weak self] on in
+                self?.defaults.set(on, forKey: ChimeSettings.enabledKey)
+                self?.refreshModel()
+            },
+            setChimeSound: { [weak self] chime, name in
+                guard let self, ChimeSettings.sounds.contains(name) else { return }
+                self.defaults.set(name, forKey: chime == .start ? ChimeSettings.startSoundKey : ChimeSettings.endSoundKey)
+                self.refreshModel()
+                self.playChimeSound(chime)
+            },
+            setChimeVolume: { [weak self] value in
+                guard let self else { return }
+                let clamped = ChimeSettings.volume(stored: value)
+                self.defaults.set(clamped, forKey: ChimeSettings.volumeKey)
+                if self.model.chimeVolume != clamped { self.model.chimeVolume = clamped }
+            },
+            previewChime: { [weak self] chime in self?.playChimeSound(chime) },
             setIconShown: { [weak self] shown in
                 guard let self else { return }
                 self.defaults.set(shown, forKey: Keys.showMenuBarIcon)
@@ -724,6 +770,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         set(\.pushToTalk, !PanelMic.initialLocked(pushToTalk: defaults.object(forKey: PanelMic.defaultsKey)))
         set(\.transparency, panelTransparency)
+        set(\.chimeEnabled, ChimeSettings.isEnabled(stored: defaults.object(forKey: ChimeSettings.enabledKey)))
+        set(\.chimeStartSound, ChimeSettings.startSound(stored: defaults.object(forKey: ChimeSettings.startSoundKey)))
+        set(\.chimeEndSound, ChimeSettings.endSound(stored: defaults.object(forKey: ChimeSettings.endSoundKey)))
+        set(\.chimeVolume, ChimeSettings.volume(stored: defaults.object(forKey: ChimeSettings.volumeKey)))
         set(\.iconShown, iconShown)
         let loginStatus = SMAppService.mainApp.status
         set(\.openAtLogin, loginStatus == .enabled || loginStatus == .requiresApproval)

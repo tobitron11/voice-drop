@@ -248,7 +248,7 @@ struct RecordingPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: L10n.t("Aufnahme"), intro: L10n.t("Mikrofon und wie das Panel aufnimmt."))
+            PageHeader(title: L10n.t("Aufnahme"), intro: L10n.t("Mikrofon, Panel und Quick Mode."))
             Card(title: L10n.t("Mikrofon")) {
                 Line(title: L10n.t("Eingang"), detail: model.microphoneNote, detailWarning: true, divider: false) {
                     Menu {
@@ -293,7 +293,75 @@ struct RecordingPage: View {
                      detail: L10n.t("Während du sprichst und solange der Text noch nicht gesendet ist"), divider: false) {
                     HotkeyCapView(text: "esc", wide: true)
                 }
+                Line(title: L10n.t("Töne"), detail: L10n.t("Ein kurzer Ton, wenn die Aufnahme startet und endet")) {
+                    Toggle("", isOn: Binding(get: { model.chimeEnabled }, set: model.actions.setChimeEnabled))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .tint(VDStyle.swiftUIAccent)
+                        .help(L10n.t("Töne beim Start und Ende der Aufnahme"))
+                }
+                if model.chimeEnabled {
+                    Line(title: L10n.t("Beim Start")) {
+                        soundMenu(.start, current: model.chimeStartSound)
+                    }
+                    Line(title: L10n.t("Beim Ende")) {
+                        soundMenu(.end, current: model.chimeEndSound)
+                    }
+                    Line(title: L10n.t("Lautstärke")) {
+                        HStack(spacing: 10) {
+                            Slider(
+                                value: Binding(get: { model.chimeVolume }, set: model.actions.setChimeVolume),
+                                in: ChimeSettings.minimumVolume...1,
+                                onEditingChanged: { editing in if !editing { model.actions.previewChime(.start) } })
+                                .tint(VDStyle.swiftUIAccent)
+                                .frame(width: 150)
+                                .help(L10n.t("Lautstärke der Töne"))
+                            StatusPill(text: "\(Int((model.chimeVolume * 100).rounded())) %")
+                                .frame(minWidth: 44)
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    /// The system sounds to pick from; picking one plays it.
+    private func soundMenu(_ chime: DropMachine.Chime, current: String) -> some View {
+        HStack(spacing: 6) {
+            Menu {
+                ForEach(ChimeSettings.sounds, id: \.self) { name in
+                    Button { model.actions.setChimeSound(chime, name) } label: {
+                        if name == current { Label(name, systemImage: "checkmark") } else { Text(name) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(current)
+                        .font(.system(size: 12))
+                        .foregroundColor(VDStyle.swiftUIText)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundColor(VDStyle.swiftUIFaint)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 8).fill(VDStyle.swiftUIControl))
+                .hoverHighlight(radius: 8)
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .help(L10n.t("Ton wählen"))
+            .fixedSize()
+            Button { model.actions.previewChime(chime) } label: {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(VDStyle.swiftUISecondary)
+                    .frame(width: 26, height: 24)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(VDStyle.swiftUIControl))
+            }
+            .buttonStyle(HoverButtonStyle(radius: 7))
+            .help(L10n.t("Ton anhören"))
         }
     }
 

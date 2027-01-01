@@ -15,6 +15,7 @@ One hotkey (default **Control+Option+Space**), two modes:
 Quick Mode:
 
 - Once you have held it for 0.3 s, a pill appears below the menu bar: a pulsing dot, `Hört zu`, a live waveform and an `esc` key cap (`abbrechen`). A tap that opens the panel never shows it. It never takes focus from the app you are in.
+- **Tones**: a short sound when the pill starts listening and another when you let go (default Tink and Pop, on). A tap that opens the panel and Esc stay silent. Change or turn them off under **Einstellungen… → Aufnahme**.
 - **Esc cancels** while you hold the hotkey and during the short wait after you let go (until the text is sent). The pill says `Abgebrochen`; nothing is sent. Press the hotkey again to start over. Esc belongs to Voice Drop only during that time, with or without the hotkey's modifiers still held; the rest of the time other apps keep it.
 - Let go: Voice Drop waits up to 3 s (12 s with a local speech model, whose first use can take a few seconds) for the final text, then sends it. The pill shows:
   - `Verarbeite…` with a spinner (Esc still cancels), then `Sende…`
@@ -89,7 +90,7 @@ Sending is `orca agent send --id=orca_session_id:<chat> --text=<text> --json`, t
 **Einstellungen…** (in the popover, ⌘,) opens a window with a sidebar. Every control writes the same `defaults` keys as before:
 
 - **Allgemein**: the hotkey (**Ändern…**), the menu bar icon (`showMenuBarIcon`), **Beim Anmelden starten** (open at login, through macOS's login item; if macOS wants your approval, a note with a button opens System Settings > Login Items), and the permissions with a button when one is missing. Speech recognition is only listed while Apple's recognizer is in use.
-- **Aufnahme**: the microphone (`inputDeviceUID`), what the panel does on open (**Sofort aufnehmen** / **Halten zum Sprechen**, `micPushToTalk`, the same as the lock in the panel; a change applies to the next panel), and a note that Esc cancels in Quick Mode.
+- **Aufnahme**: the microphone (`inputDeviceUID`), what the panel does on open (**Sofort aufnehmen** / **Halten zum Sprechen**, `micPushToTalk`, the same as the lock in the panel; a change applies to the next panel), a note that Esc cancels in Quick Mode, and the Quick Mode **Töne**: on/off (`chimeEnabled`), the sound at start and at end (macOS system sounds, with a play button), and the volume. Choosing a sound plays it.
 - **Erkennung**: the speech engine with a status per engine (Live, Bereit, Geladen, Nicht geladen) and the language (`speechEngine`, `language`). The language card only shows while Apple's recognizer is in use; local models detect the language themselves and never get a hint.
 - **Senden an**: Orca's status with **Neu prüfen**, a search field (title, workspace and repo; case and accents don't matter), and every destination grouped as Bots, Project Leads and Weitere Chats (`destination`, `destinationLabel`).
 - **Darstellung**: how see-through the panel is (0–70 %, `panelTransparency`) with a live preview.
@@ -168,7 +169,7 @@ tccutil reset ScreenCapture local.voicedrop
 
 ## Settings
 
-All settings live in the `local.voicedrop` defaults domain. The popover and the settings window write `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName`, `language`, `speechEngine`, `micPushToTalk`, `showMenuBarIcon`, `panelTransparency` (0 to 0.7: how see-through the panel's background is; text stays sharp; applies the next time the panel opens) and `debugSpeech`; the panel writes `micPushToTalk` and `panelOrigin`. You can also set them by hand.
+All settings live in the `local.voicedrop` defaults domain. The popover and the settings window write `destination`, `destinationLabel`, `inputDeviceUID`, `inputDeviceName`, `language`, `speechEngine`, `micPushToTalk`, `showMenuBarIcon`, `panelTransparency` (0 to 0.7: how see-through the panel's background is; text stays sharp; applies the next time the panel opens), `chimeEnabled`, `chimeStartSound`, `chimeEndSound` (a name from /System/Library/Sounds, e.g. `Tink`), `chimeVolume` (0.05 to 1) and `debugSpeech`; the panel writes `micPushToTalk` and `panelOrigin`. You can also set them by hand.
 
 Hotkey (default `ctrl+opt+space`). The easy way is the menu item **Hotkey: … – Ändern…**. It opens a small window that records the next key combination you press in that window (a local key monitor, so no extra permission). It needs ⌘, ⌃ or ⌥, and refuses well-known system shortcuts such as ⌘Q, ⌘W, ⌘Tab and ⌘Space. **Übernehmen** saves it and switches at once. If another app already owns the combination, the old hotkey stays and the window says so. While the window is open, the old hotkey is paused, so you can record it again. Escape cancels.
 

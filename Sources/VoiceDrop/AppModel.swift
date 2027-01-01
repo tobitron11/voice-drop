@@ -66,6 +66,10 @@ struct AppActions {
     var chooseMicrophone: (String?) -> Void
     var setPushToTalk: (Bool) -> Void
     var setTransparency: (Double) -> Void
+    var setChimeEnabled: (Bool) -> Void
+    var setChimeSound: (DropMachine.Chime, String) -> Void
+    var setChimeVolume: (Double) -> Void
+    var previewChime: (DropMachine.Chime) -> Void
     var setIconShown: (Bool) -> Void
     var setDebugSpeech: (Bool) -> Void
     var setAppLanguage: (AppLanguage) -> Void
@@ -84,6 +88,7 @@ struct AppActions {
     static func inert() -> AppActions { AppActions(
         chooseDestination: { _ in }, chooseEngine: { _ in }, chooseLanguage: { _ in },
         chooseMicrophone: { _ in }, setPushToTalk: { _ in }, setTransparency: { _ in },
+        setChimeEnabled: { _ in }, setChimeSound: { _, _ in }, setChimeVolume: { _ in }, previewChime: { _ in },
         setIconShown: { _ in }, setDebugSpeech: { _ in }, setAppLanguage: { _ in }, startHotkeyRecording: {}, cancelHotkeyRecording: {}, recheckOrca: {},
         openSettings: { _ in }, permission: { _ in }, revealLicenses: {}, revealErrorLog: {},
         setOpenAtLogin: { _ in }, openLoginItemsSettings: {}, quit: {}) }
@@ -116,6 +121,10 @@ final class AppModel: ObservableObject {
     @Published var microphoneNote: String?
     @Published var pushToTalk = false
     @Published var transparency = 0.0
+    @Published var chimeEnabled = true
+    @Published var chimeStartSound = ChimeSettings.defaultStartSound
+    @Published var chimeEndSound = ChimeSettings.defaultEndSound
+    @Published var chimeVolume = ChimeSettings.defaultVolume
     @Published var iconShown = true
     /// Voice Drop is registered as a login item (also while macOS waits for approval).
     @Published var openAtLogin = false
