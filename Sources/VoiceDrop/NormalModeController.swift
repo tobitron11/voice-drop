@@ -57,6 +57,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private let lockButton = RoundButton(diameter: 26)
     private let waveform = CapsuleWaveformView(barCount: 44)
     private let plusButton = RoundButton(diameter: 26)
+    private let shotButton = RoundButton(diameter: 26)
     private let sendButton = RoundButton(diameter: 34)
 
     // State
@@ -68,6 +69,8 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
     private var escToken = 0
     private var settingFrame = false
     private var reportedRecording = false
+    /// The panel is hidden while the user drags a screenshot rectangle.
+    private var capturing = false
 
     // Where speech goes: the current request's text sits at anchor..<anchor+inserted (UTF-16).
     private var anchor = 0
@@ -96,6 +99,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         previousApp = front == NSRunningApplication.current ? (app ?? front) : front
         chip.title = hooks.destinationLabel()
         background.alphaValue = PanelAppearance.opacity(transparency: hooks.transparency())
+        HoverHighlight.reset(in: root)
         updateMicUI()
         updateSendUI()
         updateTextHeight(resize: false)
@@ -324,6 +328,51 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         }
     }
 
+    // MARK: Screenshot
+
+    /// Hides the panel, lets the user drag a rectangle (`screencapture -i`),
+    /// and brings the panel back with the shot attached. The panel is not
+    /// closed: the previous app stays the one to return to, and the mic keeps
+    /// running meanwhile.
+    @objc private func takeScreenshot() {
+        guard !capturing, !sending, !closedAlready else { return }
+        capturing = true
+        preview?.close()  // its onClose shows the panel; it is hidden right after
+        hideMessage()
+        panel.orderOut(nil)
+        // Give the window server a moment so the panel is gone before the
+        // selection starts and never appears in the shot.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            MainActor.assumeIsolated { self?.runCapture() }
+        }
+    }
+
+    private func runCapture() {
+        ScreenshotCapture.run { [weak self] outcome in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.screenshotFinished(outcome) }
+            }
+        }
+    }
+
+    private func screenshotFinished(_ outcome: ScreenshotCapture.Outcome) {
+        capturing = false
+        guard !closedAlready else { return }  // the panel was closed meanwhile; nothing to show
+        HoverHighlight.reset(in: root)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(textView)
+        switch outcome {
+        case .image(let data):
+            add(.init(data: data, ext: "png"), title: L10n.t("Bild"))
+        case .cancelled:
+            break
+        case .noPermission:
+            showMessage(L10n.t("Bildschirmaufnahme in den Systemeinstellungen erlauben"), error: true)
+        case .failed:
+            showMessage(L10n.t("Screenshot nicht möglich."), error: true)
+        }
+    }
+
     // MARK: Mic
 
     private func apply(_ change: PanelMic.Change?) {
@@ -547,6 +596,7 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         for (button, symbol, action, tip) in [
             (lockButton, "lock.open", #selector(toggleLock), L10n.t("Sperren")),
             (plusButton, "plus", #selector(pickFiles), L10n.t("Bild oder PDF anhängen")),
+            (shotButton, "camera", #selector(takeScreenshot), L10n.t("Screenshot aufnehmen")),
             (sendButton, "arrow.up", #selector(sendTapped), L10n.t("Senden (Enter)")),
         ] {
             button.image = Symbols.image(symbol, tip, size: 13)
@@ -556,6 +606,10 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         }
         lockButton.cornerRadius = 8
         plusButton.cornerRadius = 8
+        shotButton.cornerRadius = 8
+        shotButton.contentTintColor = VDStyle.secondary
+        shotButton.image = Symbols.image("camera", L10n.t("Screenshot aufnehmen"), size: 14)
+        sendButton.hoverAlpha = 0.16
         sendButton.image = Symbols.image("arrow.up", L10n.t("Senden"), size: 15, weight: .bold)
         sendButton.fill = VDStyle.accent
         sendButton.contentTintColor = .white
@@ -566,11 +620,12 @@ final class NormalModeController: NSObject, NSTextViewDelegate, NSWindowDelegate
         waveform.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         waveform.translatesAutoresizingMaskIntoConstraints = false
         waveform.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        let row = NSStackView(views: [micButton, waveform, lockButton, plusButton, sendButton])
+        let row = NSStackView(views: [micButton, waveform, lockButton, plusButton, shotButton, sendButton])
         row.orientation = .horizontal
         row.spacing = 10
         row.setCustomSpacing(6, after: lockButton)
-        row.setCustomSpacing(8, after: plusButton)
+        row.setCustomSpacing(6, after: plusButton)
+        row.setCustomSpacing(8, after: shotButton)
 
         let chipFiller = NSView()
         chipFiller.setContentHuggingPriority(.init(1), for: .horizontal)

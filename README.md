@@ -31,7 +31,9 @@ Top to bottom:
 1. A destination chip (green dot + `Chief of Staff`) and a small round ✕ at the right that closes the panel like Esc. A click on the chip opens the same destination list as the popover; a choice there is the same setting.
 2. Attachment thumbnails, each with an ✕ to remove it (only when there are any). A click on a thumbnail opens a larger view (images and PDF); close it with its ✕, Esc or a click on the image.
 3. A text field that starts at one line and grows to about six.
-4. A round mic button (coral and pulsing while it records), the waveform across the panel, a lock toggle, `+` for a file, and the round send button.
+4. A round mic button (coral and pulsing while it records), the waveform across the panel, a lock toggle, `+` for a file, a camera button for a screenshot, and the round send button. Every button has a tooltip and a soft highlight under the pointer.
+
+The camera button hides the panel and starts the system's rectangle selection (`screencapture -i`, no sound). The selected area becomes an image attachment like a pasted one; Esc cancels and the panel just comes back, in the same place, with the text field focused. The mic keeps running while you select. The first time, macOS asks for Screen Recording; without it the panel says so under the text field.
 
 Speaking:
 
