@@ -1,0 +1,66 @@
+#!/bin/sh
+# Installed by the Homebrew formula as `voice-drop`. Copies the app that Homebrew
+# built into /Applications (where Finder, Launchpad and Spotlight look) and starts it.
+#   voice-drop install     copy or update /Applications/Voice Drop.app and open it
+#   voice-drop signing-cert  once: a local signing identity, so macOS keeps the permissions across upgrades
+#   voice-drop uninstall   quit it and remove /Applications/Voice Drop.app
+set -eu
+# bin/voice-drop is a symlink into the keg; resolve it to find the app next to it.
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK=$(readlink "$SELF")
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+PREFIX="$(cd "$(dirname "$SELF")/.." && pwd)"
+# The app ships as a zip: Homebrew rewrites every Mach-O file in a keg after the
+# build (breaking the signature), but leaves archives alone.
+SRC="$PREFIX/libexec/Voice Drop.zip"
+DEST="/Applications/Voice Drop.app"
+SIGN_NAME="Voice Drop Local Signing"
+
+has_identity() { security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_NAME\""; }
+
+# Homebrew builds are signed ad hoc, which macOS treats as a new app after every
+# upgrade. With the local identity the signature stays the same, and so do the permissions.
+# Without the identity it stays ad hoc, as built.
+resign() {
+  ID=-
+  if has_identity; then ID="$SIGN_NAME"; fi
+  for lib in "$DEST"/Contents/Frameworks/*.dylib; do codesign --force --sign "$ID" "$lib"; done
+  codesign --force --sign "$ID" "$DEST"
+  codesign --verify --strict "$DEST"
+}
+
+quit_running() {
+  if pgrep -x VoiceDrop >/dev/null 2>&1; then
+    osascript -e 'quit app id "local.voicedrop"' >/dev/null 2>&1 || true
+    i=0; while pgrep -x VoiceDrop >/dev/null 2>&1 && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  fi
+}
+
+case "${1:-}" in
+  install)
+    [ -f "$SRC" ] || { echo "No app at $SRC. Reinstall with: brew reinstall voice-drop" >&2; exit 1; }
+    quit_running
+    rm -rf "$DEST"
+    ditto -x -k "$SRC" /Applications
+    resign
+    has_identity || echo "Tip: run 'voice-drop signing-cert' once, so macOS keeps the permissions after upgrades."
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" || true
+    open "$DEST"
+    echo "Installed and started $DEST"
+    ;;
+  signing-cert)
+    "$PREFIX/libexec/make-signing-cert.sh"
+    if [ -d "$DEST" ]; then resign && echo "Re-signed $DEST. Quit and reopen Voice Drop."; fi
+    ;;
+  uninstall)
+    quit_running
+    rm -rf "$DEST"
+    echo "Removed $DEST. Settings stay in the local.voicedrop defaults domain."
+    ;;
+  *)
+    echo "usage: voice-drop install | signing-cert | uninstall" >&2
+    exit 2
+    ;;
+esac
