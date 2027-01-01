@@ -24,7 +24,6 @@
 "Neu prüfen" = "Check again";
 "Lade…" = "Loading…";
 "Noch nicht geladen" = "Not loaded yet";
-"„%@“ gibt es nicht mehr – sende an Chief of Staff" = "“%@” no longer exists – sending to Chief of Staff";
 
 /* Inbox errors */
 
@@ -251,3 +250,8 @@
 "LinkedIn-Profil im Browser öffnen" = "Open the LinkedIn profile in the browser";
 "Kein Orca unter %@. Pfad prüfen oder Orca installieren." = "No Orca at %@. Check the path or install Orca.";
 "Kein Orca unter dem eingestellten Pfad." = "No Orca at the path you set.";
+"Empfänger wählen" = "Choose where to send";
+"Kein Empfänger gewählt" = "No destination chosen";
+"Empfänger gibt es nicht mehr" = "That destination is gone";
+"„%@“ gibt es nicht mehr. Bitte einen neuen Empfänger wählen." = "“%@” is gone. Please choose a new destination.";
+"Noch kein Empfänger gewählt. Sprachnotizen werden erst gesendet, wenn du einen wählst." = "No destination chosen yet. Voice notes are sent once you pick one.";

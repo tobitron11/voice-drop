@@ -637,7 +637,7 @@ struct DestinationsPage: View {
         if !items.isEmpty {
             CardHeader(text: title)
             ForEach(Array(items.enumerated()), id: \.element.address) { index, item in
-                let on = item.address == model.currentDestination.address
+                let on = item.address == model.currentDestination?.address
                 Button { model.actions.chooseDestination(item) } label: {
                     Line(title: item.label, detail: detail(of: item), divider: index > 0, selected: on, leading: {
                         Radio(on: on)

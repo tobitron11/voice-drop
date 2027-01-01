@@ -5,24 +5,27 @@
 <h1 align="center">Voice Drop</h1>
 
 <p align="center">
-  Hold a hotkey, speak, let go. Your words land in an <a href="https://github.com/stablyai/orca">Orca</a> chat as if you had typed them.
+  Global voice input for <a href="https://github.com/stablyai/orca">Orca</a>. Hold a hotkey in any app, speak, let go, and your words go to the agent or bot you picked.
 </p>
 
 ---
 
-Voice Drop is a small macOS menu-bar app for talking to your Orca agents from anywhere. You don't switch windows or open a chat. You don't leave the app you're working in. Speech is recognized on your Mac, and the text goes straight to the bot or chat you picked, by default the Chief of Staff's Home Chat.
+Voice Drop is an extension for Orca users that adds voice input to the whole Mac. Orca's own voice input works only while Orca is in front, and general dictation tools type into whichever window has the focus. With Voice Drop you choose the receiver ahead of time (a bot, a Project Lead or any chat) and then talk to it from any app, without switching windows. Speech is recognized on your Mac, and the text is sent to that receiver automatically. It shows up in the chat as if you had typed it.
+
+Voice Drop sits in the menu bar and needs Orca to send; it has no chat of its own.
 
 ## Two ways to talk
 
 One hotkey (default **Control+Option+Space**) does both.
 
-**Hold it** for Quick Mode. A small pill appears under the menu bar with a live waveform. Speak, let go, and the text is sent. A short tone marks start and end, Esc cancels, and if sending fails the text goes to the clipboard so nothing is lost (unless you copied something else in the meantime). Your current app keeps the focus the whole time.
+**Hold it** for Quick Mode. A small pill appears under the menu bar with a live waveform. Speak, let go, and the text is sent automatically to your selected agent or bot. A short tone marks start and end, Esc cancels, and if sending fails the text goes to the clipboard so nothing is lost (unless you copied something else in the meantime). Your current app keeps the focus the whole time.
 
 **Tap it** for the panel. A slim dark-glass panel opens where you can dictate and type at the same time, fix a word before sending, and attach screenshots, images or PDFs. Enter sends. Esc throws the draft away, and asks first when it is longer than 200 characters. When the panel closes, the focus goes back to the app you came from.
 
 ## What's in it
 
-- **Send to any Orca bot or chat.** Bots and Project Leads are one click away in the menu bar and the panel; the settings window lists every titled chat with a search field. If the chosen chat disappears, messages go to the Chief of Staff.
+- **Pick the receiver once.** Bots and Project Leads are one click away in the menu bar and the panel; the settings window lists every titled chat with a search field. There is no default receiver: until you pick one, nothing is sent and Quick Mode leaves the text on the clipboard. If the chosen chat disappears, Voice Drop stops sending and asks you to pick a new one.
+- **Shows what it needs from Orca.** The settings list whether Orca is installed and running and which speech models it has, each with a button to download, start or open Orca.
 - **On-device speech only.** Apple's recognizer in on-device mode, or the speech models you already installed for Orca (for example Parakeet TDT v3), run locally with transcribe.cpp (they need Orca's Silero VAD model next to them). If a local model can't load, Voice Drop switches to Apple's on-device recognizer; it never falls back to a cloud service.
 - **Screenshots in one click.** The camera button in the panel lets you drag over a screen area and attaches the image. macOS asks for Screen Recording the first time.
 - **Settings window** for the hotkey, microphone, speech engine, tones, panel transparency and open at login.

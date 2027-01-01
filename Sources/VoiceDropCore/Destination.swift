@@ -33,8 +33,6 @@ public struct Destination: Equatable, Hashable, Sendable {
         Destination(address: "orca_session_id:" + sessionId, label: title, kind: .chat, detail: detail, agent: agent, repo: repo)
     }
 
-    public static let chiefOfStaff = Destination.bot("Chief of Staff")
-    public var isChiefOfStaff: Bool { address == Destination.chiefOfStaff.address }
 
     /// Rebuilds a stored choice from the defaults keys `destination` and
     /// `destinationLabel`. Nil when nothing usable is stored.
@@ -166,35 +164,35 @@ public struct OrcaDirectory: Equatable, Sendable {
 /// Which destination a drop actually goes to, and what the menu should say.
 public enum DestinationChoice {
     public enum Notice: Equatable, Sendable {
-        /// The stored destination is gone; sending to the Chief of Staff.
+        /// The stored destination is gone; nothing is sent until a new one is chosen.
         case missing(label: String)
         /// Orca could not be asked; the stored choice is kept as it is.
         case orcaUnreachable
     }
 
     public struct Resolution: Equatable, Sendable {
-        public let destination: Destination
+        /// nil: nothing chosen yet, or the choice is gone. Drops are not sent then.
+        public let destination: Destination?
         public let notice: Notice?
 
-        public init(destination: Destination, notice: Notice?) {
+        public init(destination: Destination?, notice: Notice?) {
             self.destination = destination
             self.notice = notice
         }
     }
 
-    /// - `directory == nil` means Orca was unreachable.
-    /// - The Chief of Staff is always accepted, even if Orca doesn't list it.
+    /// - `directory == nil` means Orca was unreachable: the stored choice is kept.
+    /// - There is no default: every Orca setup has other bots and chats, so
+    ///   nothing goes anywhere until you pick it, and a choice that is gone is
+    ///   never swapped for another one.
     public static func resolve(stored: Destination?, directory: OrcaDirectory?) -> Resolution {
-        let wanted = stored ?? .chiefOfStaff
         guard let directory else {
-            return Resolution(destination: wanted, notice: .orcaUnreachable)
+            return Resolution(destination: stored, notice: .orcaUnreachable)
         }
-        if wanted.isChiefOfStaff {
-            return Resolution(destination: directory.find(wanted.address) ?? .chiefOfStaff, notice: nil)
-        }
-        if let current = directory.find(wanted.address) {
+        guard let stored else { return Resolution(destination: nil, notice: nil) }
+        if let current = directory.find(stored.address) {
             return Resolution(destination: current, notice: nil)
         }
-        return Resolution(destination: .chiefOfStaff, notice: .missing(label: wanted.label))
+        return Resolution(destination: nil, notice: .missing(label: stored.label))
     }
 }

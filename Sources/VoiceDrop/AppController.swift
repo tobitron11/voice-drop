@@ -291,7 +291,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func openNormalMode() {
         guard normalMode == nil else { return }
         let controller = NormalModeController(hooks: .init(
-            destinationLabel: { [weak self] in self?.currentResolution().destination.label ?? Destination.chiefOfStaff.label },
+            destinationLabel: { [weak self] in self?.currentResolution().destination?.label ?? L10n.t("Empfänger wählen") },
             showDestinations: { [weak self] view in self?.popUpDestinations(from: view) },
             language: { [weak self] in self?.recorder.language ?? .default },
             transparency: { [weak self] in self?.panelTransparency ?? 0 },
@@ -338,23 +338,26 @@ final class AppController: NSObject, NSApplicationDelegate {
             label: defaults.string(forKey: Keys.destinationLabel))
     }
 
-    /// The Chief of Staff goes straight out. Any other destination is checked
-    /// against Orca first: gone means Chief of Staff, Orca down means keep it.
     struct SendFailure: Error { let message: String }
     typealias SendDone = @MainActor (Result<String, SendFailure>) -> Void
 
-    /// The Chief of Staff goes straight out. Any other destination is checked
-    /// against Orca first: gone means Chief of Staff, Orca down means keep it.
-    /// `done` gets the destination label, or a short German error.
+    /// The destination is checked against Orca first. Nothing chosen, or the
+    /// choice gone, means nothing is sent: there is no default to fall back on.
+    /// Orca down means keep the choice and try. `done` gets the destination
+    /// label, or a short German error.
     private func send(_ text: DropMachine.InboxText, done: @escaping SendDone) {
-        guard let stored = storedDestination, !stored.isChiefOfStaff else {
-            return deliver(text, to: .chiefOfStaff, done: done)
+        guard let stored = storedDestination else {
+            FileLog.error("not sent: no destination chosen")
+            return done(.failure(SendFailure(message: L10n.t("Kein Empfänger gewählt"))))
         }
         refreshDirectory { [weak self] in
             guard let self else { return }
             let resolution = DestinationChoice.resolve(stored: stored, directory: self.directory)
-            if case .missing = resolution.notice { FileLog.error("stored destination gone, sent to Chief of Staff") }
-            self.deliver(text, to: resolution.destination, done: done)
+            guard let destination = resolution.destination else {
+                FileLog.error("not sent: stored destination gone")
+                return done(.failure(SendFailure(message: L10n.t("Empfänger gibt es nicht mehr"))))
+            }
+            self.deliver(text, to: destination, done: done)
         }
     }
 
@@ -794,14 +797,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Destination equality ignores detail, agent and repo; what is shown does not.
         let list = DestinationList.make(directory: directory, query: model.destinationQuery)
         if Self.shownDifferently(model.destinations, list) { model.destinations = list }
-        if Self.shownKey(model.currentDestination) != Self.shownKey(resolution.destination) {
+        if model.currentDestination.map(Self.shownKey) != resolution.destination.map(Self.shownKey) {
             model.currentDestination = resolution.destination
         }
-        if case .missing(let label)? = resolution.notice {
-            set(\.destinationNotice, L10n.t("„%@“ gibt es nicht mehr – sende an Chief of Staff", label))
-        } else {
-            set(\.destinationNotice, nil)
-        }
+        set(\.destinationNotice, Self.destinationNotice(resolution))
 
         let inputs = engineInputs()
         let loaded = Set(localEngines.filter { $0.value.isLoaded }.keys)
@@ -900,11 +899,21 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// The destination drops go to now, by the last thing Orca said.
     private func currentResolution() -> DestinationChoice.Resolution {
-        let stored = storedDestination ?? .chiefOfStaff
+        let stored = storedDestination
         if let directory {
             return DestinationChoice.resolve(stored: stored, directory: directory)
         }
         return .init(destination: stored, notice: orcaReachable == false ? .orcaUnreachable : nil)
+    }
+
+    /// What the popover, the settings and the chip menu say about the choice;
+    /// nil when there is nothing to say (chosen and there, or Orca is down).
+    private static func destinationNotice(_ resolution: DestinationChoice.Resolution) -> String? {
+        switch resolution.notice {
+        case .missing(let label)?: return L10n.t("„%@“ gibt es nicht mehr. Bitte einen neuen Empfänger wählen.", label)
+        case .orcaUnreachable?: return nil
+        case nil: return resolution.destination == nil ? L10n.t("Noch kein Empfänger gewählt. Sprachnotizen werden erst gesendet, wenn du einen wählst.") : nil
+        }
     }
 
     /// The destination list for the panel's chip.
@@ -916,33 +925,31 @@ final class AppController: NSObject, NSApplicationDelegate {
         switch resolution.notice {
         case .orcaUnreachable?:
             menu.addItem(info(L10n.t("Orca läuft nicht")))
-        case .missing(let label)?:
-            menu.addItem(info(L10n.t("„%@“ gibt es nicht mehr – sende an Chief of Staff", label)))
         case nil where directory == nil:
             menu.addItem(info(loadingDirectory ? L10n.t("Lade…") : L10n.t("Noch nicht geladen")))
-        case nil:
-            break
+        default:
+            if let notice = Self.destinationNotice(resolution) { menu.addItem(info(notice)) }
         }
 
-        var bots = directory?.bots ?? []
-        if !bots.contains(where: \.isChiefOfStaff) { bots.insert(.chiefOfStaff, at: 0) }
+        let bots = directory?.bots ?? []
         for bot in bots {
             let title = "bot:\(bot.label)" + (bot.detail.map { " (\($0))" } ?? "")
-            menu.addItem(destinationItem(bot, title: title, checked: bot.address == current.address))
+            menu.addItem(destinationItem(bot, title: title, checked: bot.address == current?.address))
         }
 
         let leads = directory?.projectLeads ?? []
         let known = Set(bots.map(\.address) + leads.map(\.address))
-        if !leads.isEmpty || !known.contains(current.address) { menu.addItem(.separator()) }
+        let unlisted = current.flatMap { known.contains($0.address) ? nil : $0 }
+        if !bots.isEmpty, !leads.isEmpty || unlisted != nil { menu.addItem(.separator()) }
         for lead in leads {
-            menu.addItem(destinationItem(lead, title: lead.label, checked: lead.address == current.address))
+            menu.addItem(destinationItem(lead, title: lead.label, checked: lead.address == current?.address))
         }
         // A chosen chat that isn't a Project Lead (or isn't loaded) still shows as the current choice.
-        if !known.contains(current.address) {
-            menu.addItem(destinationItem(current, title: current.label, checked: true))
+        if let unlisted {
+            menu.addItem(destinationItem(unlisted, title: unlisted.label, checked: true))
         }
 
-        menu.addItem(.separator())
+        if !bots.isEmpty || !leads.isEmpty || unlisted != nil { menu.addItem(.separator()) }
         let other = NSMenuItem(title: L10n.t("Weitere…"), action: #selector(showMoreChats(_:)), keyEquivalent: "")
         other.target = self
         menu.addItem(other)

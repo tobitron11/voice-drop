@@ -253,20 +253,21 @@ struct PopoverView: View {
                 let current = model.currentDestination
                 let known = Set((list.bots + list.projectLeads).map(\.address))
                 ForEach(list.bots, id: \.address) { bot in
-                    checked("bot:" + bot.label, bot.address == current.address) { model.actions.chooseDestination(bot) }
+                    checked("bot:" + bot.label, bot.address == current?.address) { model.actions.chooseDestination(bot) }
                 }
-                if !list.projectLeads.isEmpty || !known.contains(current.address) { Divider() }
+                let unlisted = current.flatMap { known.contains($0.address) ? nil : $0 }
+                if !list.bots.isEmpty, !list.projectLeads.isEmpty || unlisted != nil { Divider() }
                 ForEach(list.projectLeads, id: \.address) { lead in
-                    checked(lead.label, lead.address == current.address) { model.actions.chooseDestination(lead) }
+                    checked(lead.label, lead.address == current?.address) { model.actions.chooseDestination(lead) }
                 }
-                if !known.contains(current.address) {
-                    checked(current.label, true) { model.actions.chooseDestination(current) }
+                if let unlisted {
+                    checked(unlisted.label, true) { model.actions.chooseDestination(unlisted) }
                 }
-                Divider()
+                if !known.isEmpty || unlisted != nil { Divider() }
                 Button(L10n.t("Weitere…")) { model.actions.openSettings(.destinations) }
             } label: {
                 row(color: Color(red: 0x2F / 255, green: 0x9B / 255, blue: 0xFF / 255), symbol: "paperplane.fill",
-                    title: model.currentDestination.label, detail: L10n.t("Senden an")) { chevron }
+                    title: model.currentDestination?.label ?? L10n.t("Empfänger wählen"), detail: L10n.t("Senden an")) { chevron }
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)

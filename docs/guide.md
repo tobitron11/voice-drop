@@ -2,7 +2,7 @@
 
 The full reference: every control, setting and file Voice Drop touches. For a short overview, see the [README](../README.md).
 
-A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey in any app, speak, let go. The speech is turned into text on this Mac and written straight into the Orca chat you picked: the Chief of Staff's Home Chat by default, or another bot or chat. It shows up there as if you had typed it.
+A small macOS menu-bar helper for voice notes to your Orca agents. Hold a hotkey in any app, speak, let go. The speech is turned into text on this Mac and written straight into the Orca bot or chat you picked. There is no default receiver; until you pick one, nothing is sent. It shows up there as if you had typed it.
 
 ## What it does
 
@@ -31,7 +31,7 @@ A tap opens a slim, rounded dark-glass panel in the upper third of the screen th
 
 Top to bottom:
 
-1. A destination chip (green dot + `Chief of Staff`) and a small round ✕ at the right that closes the panel like Esc. A click on the chip opens the same destination list as the popover; a choice there is the same setting.
+1. A destination chip (green dot + the receiver's name, or `Empfänger wählen` when none is chosen) and a small round ✕ at the right that closes the panel like Esc. A click on the chip opens the same destination list as the popover; a choice there is the same setting.
 2. Attachment thumbnails, each with an ✕ to remove it (only when there are any). A click on a thumbnail opens a larger view (images and PDF); close it with its ✕, Esc or a click on the image.
 3. A text field that starts at one line and grows to about six.
 4. A round mic button (coral and pulsing while it records), the waveform across the panel, a lock toggle, `+` for a file, a camera button for a screenshot, and the round send button. Every button has a tooltip and a soft highlight under the pointer.
@@ -71,11 +71,12 @@ The popover row, the panel chip and the settings page all show the same list, re
 - the chats whose title starts with `Project Lead · ` from `orca agent list --json`
 - **Weitere…**: opens **Senden an** in the settings window, with every titled chat, a search field and a badge per chat (BOT, Claude, Pi, Codex, …)
 
-The default is `bot:Chief of Staff`. The choice is stored in `defaults` as `destination` (the address, `bot:<name>` or `orca_session_id:<id>`) and `destinationLabel`.
+There is no default. The choice is stored in `defaults` as `destination` (the address, `bot:<name>` or `orca_session_id:<id>`) and `destinationLabel`.
 
-- If the stored destination no longer exists, drops go to the Chief of Staff, and the popover and settings say so.
+- Until a receiver is chosen, nothing is sent: the popover and settings say `Noch kein Empfänger gewählt`, Quick Mode puts the text on the clipboard and the panel keeps the draft.
+- If the stored destination no longer exists, nothing is sent and the popover and settings ask for a new one. Voice Drop never sends to a receiver you didn't pick.
 - If Orca can't be reached, the popover shows `Orca läuft nicht` and the stored choice stays as it is.
-- Before a drop to anything but the Chief of Staff, Voice Drop checks the destination with Orca the same way.
+- Before every drop, Voice Drop checks the destination with Orca the same way.
 
 Sending is `orca agent send --id=orca_session_id:<chat> --text=<text> --json`, the text unchanged (written as `--name=value`, so a text that starts with `--` stays text). For a bot the chat is its Home Chat, looked up with `orca bot chats --bot=<name> --json` for every send. There is no file, no automation and no relay terminal. Voice Drop never sends a drop a second time: when Orca can't say whether it took the message, Voice Drop asks once with `--retry-request <id>`, which only replays that send. If it stays unclear, the pill says `Zustellung unklar – im Chat prüfen`. Each send writes one line to `~/Library/Logs/VoiceDrop.log` (`SENT` or `SEND-FAILED`, the destination, Orca's request id or error code, the time it took), never the text.
 

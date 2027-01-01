@@ -39,23 +39,29 @@ import Testing
         bots: [.bot("Chief of Staff"), .bot("Release Helper")],
         chats: [.chat(sessionId: "sess-aaa", title: "Project Lead · Acme Portal")])
 
-    @Test func nothingStoredMeansChiefOfStaff() {
+    @Test func nothingStoredMeansNoDestination() {
         let r = DestinationChoice.resolve(stored: nil, directory: directory)
-        #expect(r.destination == .chiefOfStaff)
+        #expect(r.destination == nil)
         #expect(r.notice == nil)
+    }
+
+    @Test func nothingStoredAndOrcaDown() {
+        let r = DestinationChoice.resolve(stored: nil, directory: nil)
+        #expect(r.destination == nil)
+        #expect(r.notice == .orcaUnreachable)
     }
 
     @Test func storedDestinationThatExistsIsUsedWithFreshLabel() {
         let stored = Destination.stored(address: "orca_session_id:sess-aaa", label: "old title")
         let r = DestinationChoice.resolve(stored: stored, directory: directory)
-        #expect(r.destination.label == "Project Lead · Acme Portal")
+        #expect(r.destination?.label == "Project Lead · Acme Portal")
         #expect(r.notice == nil)
     }
 
-    @Test func goneDestinationFallsBackToChiefOfStaff() {
+    @Test func goneDestinationIsNotReplaced() {
         let stored = Destination.stored(address: "orca_session_id:sess-zzz", label: "Project Lead · Initech")
         let r = DestinationChoice.resolve(stored: stored, directory: directory)
-        #expect(r.destination == .chiefOfStaff)
+        #expect(r.destination == nil)
         #expect(r.notice == .missing(label: "Project Lead · Initech"))
     }
 
@@ -66,10 +72,10 @@ import Testing
         #expect(r.notice == .orcaUnreachable)
     }
 
-    @Test func chiefOfStaffIsAcceptedEvenIfNotListed() {
-        let r = DestinationChoice.resolve(stored: .chiefOfStaff, directory: OrcaDirectory(bots: [], chats: []))
-        #expect(r.destination == .chiefOfStaff)
-        #expect(r.notice == nil)
+    @Test func noBotIsSpecial() {
+        let gone = DestinationChoice.resolve(stored: .bot("Chief of Staff"), directory: OrcaDirectory(bots: [], chats: []))
+        #expect(gone.destination == nil)
+        #expect(gone.notice == .missing(label: "Chief of Staff"))
     }
 
     @Test func storedFromDefaults() {

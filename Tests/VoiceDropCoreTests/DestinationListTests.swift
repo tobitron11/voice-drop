@@ -54,20 +54,20 @@ import Testing
 
     @Test func listGroupsBotsLeadsOthers() {
         let list = DestinationList.make(directory: directory, query: "")
-        #expect(list.bots.map(\.label) == ["Chief of Staff", "Release Helper"])
+        #expect(list.bots.map(\.label) == ["Release Helper"])
         #expect(list.projectLeads.map(\.label) == ["Project Lead · Acme Portal"])
         #expect(list.others.map(\.label) == ["Fix login timeout", "Frau Müller"])
     }
 
-    @Test func chiefOfStaffAlwaysFirst() {
-        #expect(DestinationList.make(directory: nil, query: "").bots == [.chiefOfStaff])
-        let withIt = OrcaDirectory(bots: [.bot("Release Helper"), .chiefOfStaff], chats: [])
-        #expect(DestinationList.make(directory: withIt, query: "").bots.filter(\.isChiefOfStaff).count == 1)
+    @Test func onlyWhatOrcaLists() {
+        #expect(DestinationList.make(directory: nil, query: "").isEmpty)
+        let one = OrcaDirectory(bots: [.bot("Release Helper")], chats: [])
+        #expect(DestinationList.make(directory: one, query: "").bots == [.bot("Release Helper")])
     }
 
     @Test func emptyQueryShowsAll() {
         let list = DestinationList.make(directory: directory, query: "  ")
-        #expect(list.bots.count == 2 && list.projectLeads.count == 1 && list.others.count == 2)
+        #expect(list.bots.count == 1 && list.projectLeads.count == 1 && list.others.count == 2)
         #expect(!list.isEmpty)
     }
 

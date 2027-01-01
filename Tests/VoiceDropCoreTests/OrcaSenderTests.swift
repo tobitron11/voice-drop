@@ -55,7 +55,7 @@ import Testing
 
     @Test func botSendFindsTheHomeChatThenSendsThere() async throws {
         let orca = try stub()
-        let result = await send("Hallo", to: .chiefOfStaff, orca: orca)
+        let result = await send("Hallo", to: .bot("Chief of Staff"), orca: orca)
         #expect(result == .success(.init(chatID: "home-123", requestID: "req-9")))
         #expect(calls() == [
             ["bot", "chats", "--bot=Chief of Staff", "--json"],
@@ -88,8 +88,8 @@ import Testing
     @Test func theHomeChatIsLookedUpForEverySend() async throws {
         // A bot can get a new Home Chat; a remembered old one would still accept the text.
         let orca = try stub()
-        _ = await send("1", to: .chiefOfStaff, orca: orca)
-        _ = await send("2", to: .chiefOfStaff, orca: orca)
+        _ = await send("1", to: .bot("Chief of Staff"), orca: orca)
+        _ = await send("2", to: .bot("Chief of Staff"), orca: orca)
         #expect(calls().filter { $0.first == "bot" }.count == 2)
     }
 
@@ -102,12 +102,12 @@ import Testing
 
     @Test func anAnswerForAnotherBotIsNoHomeChat() async throws {
         let orca = try stub(botChats: #"{"ok":true,"result":{"bot":"Someone Else","chats":[{"id":"x","home":true}]}}"#)
-        #expect(await send("Hallo", to: .chiefOfStaff, orca: orca) == .failure(.noHomeChat("Chief of Staff")))
+        #expect(await send("Hallo", to: .bot("Chief of Staff"), orca: orca) == .failure(.noHomeChat("Chief of Staff")))
     }
 
     @Test func aRefusedSendKeepsOrcasCode() async throws {
         let orca = try stub(send: Self.refused, sendExit: 1)
-        #expect(await send("Hallo", to: .chiefOfStaff, orca: orca) == .failure(.refused(code: "session_not_found")))
+        #expect(await send("Hallo", to: .bot("Chief of Staff"), orca: orca) == .failure(.refused(code: "session_not_found")))
         #expect(calls().filter { $0.first == "agent" }.count == 1)
     }
 
@@ -126,7 +126,7 @@ import Testing
     }
 
     @Test func missingOrcaIsNotFound() async {
-        #expect(await send("Hallo", to: .chiefOfStaff, orca: "/nonexistent/orca") == .failure(.notFound))
+        #expect(await send("Hallo", to: .bot("Chief of Staff"), orca: "/nonexistent/orca") == .failure(.notFound))
     }
 
     @Test func aHangingSendIsUnknownNotFailed() async throws {
@@ -159,17 +159,17 @@ import Testing
     }
 
     @Test func logLinesHoldOnlyIdentifiers() {
-        let ok = OrcaSender.logLine(destination: .chiefOfStaff, result: .success(.init(chatID: "c-1", requestID: "req-9")), milliseconds: 42, date: Date(timeIntervalSince1970: 0))
+        let ok = OrcaSender.logLine(destination: .bot("Chief of Staff"), result: .success(.init(chatID: "c-1", requestID: "req-9")), milliseconds: 42, date: Date(timeIntervalSince1970: 0))
         #expect(ok.contains("SENT"))
         #expect(ok.contains("to=bot:Chief of Staff"))
         #expect(ok.contains("chat=c-1"))
         #expect(ok.contains("request=req-9"))
         #expect(ok.contains("ms=42"))
         // Anything that isn't shaped like an id or a code becomes "other".
-        let odd = OrcaSender.logLine(destination: .chiefOfStaff, result: .success(.init(chatID: "c", requestID: "Confidential acquisition tomorrow")), milliseconds: 1)
+        let odd = OrcaSender.logLine(destination: .bot("Chief of Staff"), result: .success(.init(chatID: "c", requestID: "Confidential acquisition tomorrow")), milliseconds: 1)
         #expect(odd.contains("request=other"))
         #expect(!odd.contains("Confidential"))
-        let bad = OrcaSender.logLine(destination: .chiefOfStaff, result: .failure(.refused(code: "secret password 123")), milliseconds: 1)
+        let bad = OrcaSender.logLine(destination: .bot("Chief of Staff"), result: .failure(.refused(code: "secret password 123")), milliseconds: 1)
         #expect(bad.contains("SEND-FAILED"))
         #expect(bad.contains("reason=refused:other"))
         #expect(!bad.contains("secret"))

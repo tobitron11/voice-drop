@@ -9,12 +9,11 @@ public struct DestinationList: Equatable, Sendable {
 
     public var isEmpty: Bool { bots.isEmpty && projectLeads.isEmpty && others.isEmpty }
 
-    /// - `directory == nil` means Orca was unreachable: only the Chief of Staff is offered.
+    /// - `directory == nil` means Orca was unreachable: the list is empty.
     /// - A non-empty query keeps rows whose label, detail, repo or agent contain it,
     ///   ignoring case and diacritics ("muller" finds "Frau Müller").
     public static func make(directory: OrcaDirectory?, query: String) -> DestinationList {
-        var bots = directory?.bots ?? []
-        if !bots.contains(where: \.isChiefOfStaff) { bots.insert(.chiefOfStaff, at: 0) }
+        let bots = directory?.bots ?? []
         let leads = directory?.projectLeads ?? []
         let leadAddresses = Set(leads.map(\.address))
         let others = (directory?.chats ?? []).filter { !leadAddresses.contains($0.address) }

@@ -118,7 +118,8 @@ final class AppModel: ObservableObject {
     @Published var hotkeyRecordingIsError = false
     @Published var destinationQuery = ""
     @Published var destinations = DestinationList.make(directory: nil, query: "")
-    @Published var currentDestination = Destination.chiefOfStaff
+    /// nil until you pick one; there is no default.
+    @Published var currentDestination: Destination?
     @Published var destinationNotice: String?
     @Published var engineRows: [EngineRow] = []
     @Published var engineNote: String?

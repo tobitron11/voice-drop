@@ -38,6 +38,6 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Voice Drop nimmt auf, solange du den Hotkey hältst, und schreibt deine Sprachnotiz lokal auf diesem Mac mit.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Voice Drop wandelt deine Sprachnotiz nur auf diesem Mac in Text um und gibt ihn an deinen Chief of Staff weiter. Nichts geht ins Netz.</string>
+	<string>Voice Drop wandelt deine Sprachnotiz nur auf diesem Mac in Text um und gibt ihn an den Orca-Chat weiter, den du gewählt hast. Nichts geht ins Netz.</string>
 </dict>
 </plist>
