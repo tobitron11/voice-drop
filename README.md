@@ -24,6 +24,10 @@ One hotkey (default **Control+Option+Space**) does both.
 
 **Hold it** for Quick Mode. A small pill appears under the menu bar with a live waveform. Speak, let go, and the text is sent automatically to your selected agent or bot. A short tone marks start and end, Esc cancels, and if sending fails the text goes to the clipboard so nothing is lost (unless you copied something else in the meantime). Your current app keeps the focus the whole time.
 
+<p align="center">
+  <img src="docs/images/pill.png" width="287" alt="The Quick Mode pill under the menu bar: Listening, a live waveform and Esc to cancel">
+</p>
+
 **Tap it** for the panel. A slim dark-glass panel opens where you can dictate and type at the same time, fix a word before sending, and attach screenshots, images or PDFs. Enter sends. Esc throws the draft away, and asks first when it is longer than 200 characters. When the panel closes, the focus goes back to the app you came from.
 
 <p align="center">
